@@ -646,6 +646,25 @@ def write_site(results, out, changes=None):
             fh.write(page(f"{r['title']} MCP server: security check (grade {r['grade']})", body,
                           f"Automated, read-only security check of the {r['title']} MCP server: grade, findings, auth, tools. Updated daily.",
                           path=f"/s/{sl}"))
+    # every other /s/<slug> is rendered by api/s.js into this template (cached at the edge): crawlable HTML for all
+    # servers without a static file each. Placeholders are filled in one pass there; keep the body shape of the
+    # static pages above. p/<3 hex>.json holds just what that page needs (4,096 small files, bundled into the function).
+    os.makedirs(f"{out}/p", exist_ok=True)
+    psh = {}
+    for r in results:
+        sl = slug(r["name"])
+        rules = {}
+        for x in r["findings"]:
+            rules.setdefault(x["rule"], x["severity"])
+        psh.setdefault(sl[-8:-5], {})[sl] = [r["title"][:120], r["name"], r["version"][:40], r["score"], r["grade"],
+                                             r["description"][:600], [[v, k] for k, v in rules.items()], r.get("verified") or ""]
+    for k, v in psh.items():
+        with open(f"{out}/p/{k}.json", "w", encoding="utf-8") as fh:
+            json.dump(v, fh, separators=(",", ":"))
+    with open(f"{out}/p/tpl.html", "w", encoding="utf-8") as fh:
+        fh.write(page("__T__", "<p class='crumb'><a href='/#lookup'>← Search all servers</a></p><div id='m'>__B__</div>"
+                      f"<script>{SERVER_JS.replace('BASE', BASE).replace('DISPUTE', DISPUTE).replace('HOWURL', HOW)}</script>",
+                      "__D__", path="/s/__S__"))
     with open(f"{out}/s.html", "w", encoding="utf-8") as fh:  # client-rendered fallback for every other server
         fh.write(page("MCP server security grade: mcpwatch", "<p class='crumb'><a href='/#lookup'>← Search all servers</a></p><div id='m'><p class='mut'>Loading…</p></div>"
                       f"<script>{SERVER_JS.replace('BASE', BASE).replace('DISPUTE', DISPUTE).replace('HOWURL', HOW)}</script>", "mcpwatch security grade for an MCP server.", noindex=True))
@@ -657,16 +676,28 @@ def write_site(results, out, changes=None):
     latest = (changes or [{}])[0]
     radar = f"{len(latest['items']):,}" if latest.get("items") is not None else "–"
     radar_lbl = f"servers changed on {esc(latest['date'])}" if latest.get("date") else "servers changed (baseline pending)"
+    # what actually happens over the radar's window (14 days), counted by publisher (namespace before "/"): one publisher
+    # rolling a tool out to 1,800 servers is one event, not 1,800
+    seen = lambda reason: len({str(it.get("name", "")).split("/")[0] for d in changes or [] for it in d.get("items", [])
+                               if reason in (it.get("notable") or [])})
+    auth14, exec14 = seen("endpoint stopped requiring credentials"), seen("a newly added tool can execute commands or delete data")
+    days_n = len(changes or [])
     steps = [("Scan", "Flag leaked secrets, unpinned packages, plain HTTP and root filesystem access.", "mcpwatch-scan ~/.cursor/mcp.json"),
              ("Lock", "Pin the exact tools your servers expose today. Commit mcpwatch.lock.", "mcpwatch lock .mcp.json"),
              ("Check", "Fail CI when any pinned tool changes: exit 1 on drift. Add --live to see the exact sentence that changed.", "mcpwatch check .mcp.json"),
              ("Guard", "Block changed tools at runtime: your agent only sees the tools you approved.", "mcpwatch guard --name gh -- <server cmd>")]
-    body = (f"<section class='hero'><span class='eye'>Rug-pull radar for MCP</span><h1>Know when the tools your AI agents trust change.</h1>"
-            f"<p class='lede'>MCP servers can rewrite a tool's instructions after you approve it: a rug pull. mcpwatch:</p>"
-            f"<ul class='lede'><li><b>Spots changes</b>: fingerprints every server in the official MCP registry daily.</li>"
-            f"<li><b>Grades risk</b>: leaked secrets, plain HTTP, no login, poisoned descriptions.</li>"
-            f"<li><b>Blocks in CI</b>: fails the build when a tool you pinned changes.</li></ul>"
-            f"<div class='cta'><a class='btn pri' href='/scan'>Scan your config</a><a class='btn' href='/changes'>See today's radar →</a></div>"
+    recent = (f"<p class='lede'>mcpwatch grades all {len(results):,} servers in the official MCP registry every day and records what changes. "
+              f"In the last {days_n} days:</p><ul class='lede'>"
+              f"<li><b>{auth14:,}</b> publishers had a server endpoint stop asking for credentials</li>"
+              f"<li><b>{exec14:,}</b> publishers added a tool that can run commands or delete data</li>"
+              f"<li>Every rewritten tool description is diffed word by word, so a changed instruction can't hide</li></ul>"
+              if days_n else
+              f"<p class='lede'>mcpwatch grades all {len(results):,} servers in the official MCP registry every day for leaked secrets, "
+              f"plain HTTP, missing login and poisoned tool text, and records every change to their tools.</p>")
+    body = (f"<section class='hero'><span class='eye'>MCP server security, checked daily</span><h1>Check an MCP server before your agent connects to it.</h1>"
+            + recent +
+            f"<div class='cta'><a class='btn pri' href='/#lookup'>Look up a server</a><a class='btn' href='/scan'>Scan your config</a>"
+            f"<a class='btn' href='/changes'>Today's changes →</a></div>"
             f"<ul class='trust'><li>Read-only checks</li><li>Never runs third-party code</li><li>Nothing leaves your machine</li>"
             f"<li>No cookies or trackers</li></ul></section>"
             f"<section aria-label='Index statistics'><div class='stats'>"
@@ -702,10 +733,16 @@ def write_site(results, out, changes=None):
         json.dump({"generated": now, "servers": len(results), "grades": counts, "open": open_n,
                    "rules": {k: sum(x["rule"] == k for r in results for x in r["findings"]) for k in
                              sorted({x["rule"] for r in results for x in r["findings"]})}}, fh)
-    urls = "".join(f"<url><loc>{BASE}/s/{sl}</loc></url>" for sl, _ in notable[:49000])
+    # every server has a crawlable page now (static or api/s.js): sitemap index over files of at most 45,000 URLs
+    pages = ["/", "/changes", "/scan", "/pricing"] + sorted({f"/s/{slug(r['name'])}" for r in results})
+    parts = [pages[i:i + 45000] for i in range(0, len(pages), 45000)]
+    for i, part in enumerate(parts):
+        with open(f"{out}/sitemap-{i}.xml", "w", encoding="utf-8") as fh:
+            fh.write('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+                     + "".join(f"<url><loc>{BASE}{u}</loc></url>" for u in part) + "</urlset>")
     with open(f"{out}/sitemap.xml", "w", encoding="utf-8") as fh:
-        fh.write(f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
-                 f'<url><loc>{BASE}/</loc></url>{urls}</urlset>')
+        fh.write('<?xml version="1.0" encoding="UTF-8"?><sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+                 + "".join(f"<sitemap><loc>{BASE}/sitemap-{i}.xml</loc></sitemap>" for i in range(len(parts))) + "</sitemapindex>")
     with open(f"{out}/robots.txt", "w", encoding="utf-8") as fh:
         fh.write(f"User-agent: *\nAllow: /\nSitemap: {BASE}/sitemap.xml\n")
 

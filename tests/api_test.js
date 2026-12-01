@@ -895,3 +895,15 @@ test("watch limits per plan with billing on: free 3 (402), pro 50, team 200; sub
   await hook(subEvent("subscription.plan_changed", { product_id: "pdt_team", metadata: signedMd(userRow("lim@example.com").id) }, 1));
   assert.equal((await listOf(tok)).limit, 200, "never above the global cap");
 });
+
+test("server page render: escapes registry text, fills placeholders in one pass", () => {
+  const { render } = require(path.join(__dirname, "..", "api", "s"));
+  const tpl = "<title>__T__</title><meta content=\"__D__\"><link href=\"https://www.mcpwatch.io/s/__S__\"><main>__B__</main>";
+  const html = render(tpl, "evil-0a1b2c3d", ["<img src=x onerror=alert(1)>", "io.x/evil", "1.0", 90, "B", "__T__ __B__ \"q\"",
+    [["high", "MW004"]], "2026-12-01"]);
+  assert.ok(!html.includes("<img"), "registry text is escaped");
+  assert.match(html, /<title>&lt;img src=x onerror=alert\(1\)&gt; MCP server: security check \(grade B\)<\/title>/);
+  assert.ok(html.includes("__T__ __B__ &quot;q&quot;"), "placeholders inside data are left as text");
+  assert.ok(html.includes("<span class='sev'>High</span> MW004") && html.includes("tools verified 2026-12-01"));
+  assert.ok(html.includes('href="https://www.mcpwatch.io/s/evil-0a1b2c3d"'));
+});

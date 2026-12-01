@@ -22,7 +22,7 @@
     },
     {
       "source": "/s/:slug",
-      "destination": "/s"
+      "destination": "/api/s?slug=:slug"
     }
   ],
   "headers": [
@@ -62,6 +62,9 @@
       ]
     }
   ],
+  "functions": {
+    "api/s.js": { "includeFiles": "site/p/**" }
+  },
   "crons": [
     {
       "path": "/api/cron/scan",
