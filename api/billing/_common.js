@@ -24,9 +24,9 @@ const userSig = (uid) => crypto.createHmac("sha256", process.env.DODO_WEBHOOK_SE
   .digest("hex").slice(0, 32);
 const signedUid = (md) => {
   const uid = md && md.user_id, sig = md && md.user_sig;
-  if (!process.env.DODO_WEBHOOK_SECRET || typeof uid !== "string" || !/^\d{1,18}$/.test(uid) || typeof sig !== "string") return null;
+  if (!process.env.DODO_WEBHOOK_SECRET || typeof uid !== "string" || !/^\d{1,18}$/.test(uid) || typeof sig !== "string" || !/^[0-9a-f]{32}$/.test(sig)) return null;
   const want = Buffer.from(userSig(uid));
-  return sig.length === want.length && crypto.timingSafeEqual(Buffer.from(sig), want) ? uid : null;
+  return crypto.timingSafeEqual(Buffer.from(sig), want) ? uid : null;
 };
 
 // POST bodies for checkout/portal: billing on, valid manage token. Disabled looks like a missing route.

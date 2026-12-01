@@ -85,7 +85,8 @@ class Reconcile(unittest.TestCase):
         db = FakeDB([{"id": "1", "plan": "free", "plan_status": None, "billing_subscription_id": "sub_a"},
                      {"id": "9", "plan": "free", "confirmed": False}])
         forged = dict(sub("sub_w", uid="1"), metadata={"user_id": "1"})  # unsigned (e.g. payment-link URL metadata)
-        pages = [[sub("sub_a"), sub("sub_z", uid="9"), sub("sub_y", uid="77"), forged]]
+        odd = dict(sub("sub_v", uid="1"), metadata={"user_id": "1", "user_sig": "é" * 32})  # must not crash the run
+        pages = [[odd, sub("sub_a"), sub("sub_z", uid="9"), sub("sub_y", uid="77"), forged]]
         n, _ = self.run_sync(db, FakeDodo(pages), dry_run=True)
         self.assertEqual((n, db.updates), (1, []))
 

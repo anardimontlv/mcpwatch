@@ -27,7 +27,7 @@ LIVE = ("active", "past_due", "paused")  # ours
 def signed_uid(md):
     """metadata.user_id only when our checkout's user_sig matches (same as signedUid in api/billing/_common.js)."""
     secret, uid, sig = os.environ.get("DODO_WEBHOOK_SECRET", ""), str((md or {}).get("user_id") or ""), (md or {}).get("user_sig")
-    if not secret or not re.fullmatch(r"\d{1,18}", uid) or not isinstance(sig, str):
+    if not secret or not re.fullmatch(r"\d{1,18}", uid) or not isinstance(sig, str) or not re.fullmatch(r"[0-9a-f]{32}", sig):
         return None
     want = hmac.new(secret.encode(), f"mcpwatch-checkout:{uid}".encode(), hashlib.sha256).hexdigest()[:32]
     return uid if hmac.compare_digest(sig, want) else None

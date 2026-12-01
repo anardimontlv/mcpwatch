@@ -834,6 +834,9 @@ test("binding: metadata first, then stored ids, then a unique confirmed email; o
   r = await hook(subEvent("subscription.active", { subscription_id: "sub_f", customer: { customer_id: "cus_f", email: "x@example.com" },
     metadata: { user_id: fid, user_sig: signedMd(userRow("bind@example.com").id).user_sig } }));
   assert.equal(r.json.result, "unbound", "a signature for another user does not transfer");
+  r = await hook(subEvent("subscription.active", { subscription_id: "sub_f", customer: { customer_id: "cus_f", email: "x@example.com" },
+    metadata: { user_id: fid, user_sig: "é".repeat(32) } }));
+  assert.deepEqual([r.status, r.json.result], [200, "unbound"], "a malformed signature is rejected, not a crash");
   // a stranger's checkout with a paying user's email can't replace that user's subscription
   r = await hook(subEvent("subscription.active", { subscription_id: "sub_s", customer: { customer_id: "cus_s", email: "bind@example.com" } }, 2));
   assert.equal(r.json.result, "unbound");
