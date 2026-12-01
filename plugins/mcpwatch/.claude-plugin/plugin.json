@@ -1,0 +1,10 @@
+{
+  "name": "mcpwatch",
+  "version": "0.3.2",
+  "description": "Checks MCP servers against the public mcpwatch index before and while your agent uses them.",
+  "author": { "name": "Amir Nardimon", "url": "https://www.mcpwatch.io" },
+  "homepage": "https://www.mcpwatch.io",
+  "repository": "https://github.com/anardimontlv/mcpwatch",
+  "license": "Apache-2.0",
+  "keywords": ["mcp", "security", "supply-chain", "rug-pull"]
+}

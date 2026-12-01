@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "mcpwatch": { "command": "uvx", "args": ["mcpwatch-io==0.3.2"] }
+  }
+}

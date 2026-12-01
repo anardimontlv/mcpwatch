@@ -1,0 +1,12 @@
+{
+  "name": "mcpwatch",
+  "description": "Security checks for the MCP servers your agent uses",
+  "owner": { "name": "Amir Nardimon", "url": "https://www.mcpwatch.io" },
+  "plugins": [
+    {
+      "name": "mcpwatch",
+      "source": "./plugins/mcpwatch",
+      "description": "Checks MCP servers against the public mcpwatch index: warns at session start about risky configured servers and asks before `claude mcp add` installs one graded C or worse or not in the registry."
+    }
+  ]
+}

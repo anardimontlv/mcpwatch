@@ -3,6 +3,9 @@
 One short paragraph per release, headed `## <version> (<YYYY-MM-DD>)`. The release workflow posts it to Bluesky and
 Mastodon, and the weekly dev.to article lists the releases of that week.
 
+## 0.3.2 (2026-12-01)
+A Claude Code plugin: it asks before `claude mcp add` installs a server graded C or worse or missing from the registry, and flags risky configured servers when a session starts. The radar now shows the exact words that changed in a tool description and ignores live counters.
+
 ## 0.3.1 (2026-11-23)
 Pins each server's instructions too: check --live diffs them and guard serves only the approved text. Plus a 10-second demo of a rug pull being caught and blocked.
 

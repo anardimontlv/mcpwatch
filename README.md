@@ -38,6 +38,18 @@ name and version, and their tools are not fingerprinted (we never run their code
 
 Works with Claude Desktop, Claude Code (`.mcp.json`), Cursor and VS Code configs.
 
+## Claude Code plugin
+
+```
+claude plugin marketplace add anardimontlv/mcpwatch
+claude plugin install mcpwatch@mcpwatch
+```
+
+Before Claude runs `claude mcp add ...`, the plugin looks the server up in the index and asks you first if it's graded C
+or worse or isn't in the public registry. At session start it flags configured servers that look risky, and stays
+silent when nothing does. It also adds the mcpwatch MCP server so Claude can check any server on request. Needs `uvx`;
+details in [plugins/mcpwatch](plugins/mcpwatch).
+
 ## GitHub Action
 
 Scan on every pull request:
