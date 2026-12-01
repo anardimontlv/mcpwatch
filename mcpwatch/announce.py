@@ -191,6 +191,13 @@ def announce_release(version, changelog, dry_run=False):
     if not entry:
         print(f"announce: no CHANGELOG entry for {version}; nothing posted")
         return 0
+    # one release post per day: follow-up patch releases the same day stay quiet (the weekly article lists them)
+    rel = changelog_releases(changelog)
+    v = version.lstrip("v")
+    mine = next((i for i, r in enumerate(rel) if r[0] == v), None)
+    if mine is not None and rel[mine][1] and any(r[1] == rel[mine][1] for r in rel[mine + 1:]):
+        print(f"announce: an earlier release already went out on {rel[mine][1]}; {version} not posted")
+        return 0
     text = release_post(version, entry)
     if dry_run:
         print(text)

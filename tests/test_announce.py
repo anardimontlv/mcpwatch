@@ -61,6 +61,11 @@ class Release(unittest.TestCase):
             p = os.path.join(d, "CHANGELOG.md")
             open(p, "w").write("# Changelog\n\n## 0.3.1\nShort note about pins.\n\n## 0.3.0\nOlder.\n")
             self.assertEqual(announce.changelog_entry(p, "v0.3.1"), "Short note about pins.")
+            open(p, "w").write("# Changelog\n\n## 0.3.3 (2026-12-01)\nFix.\n\n## 0.3.2 (2026-12-01)\nPlugin.\n\n## 0.3.1 (2026-11-23)\nPins.\n")
+            with mock.patch.object(announce, "post_bluesky", side_effect=AssertionError("posted")), \
+                    mock.patch.object(announce, "post_mastodon", side_effect=AssertionError("posted")), redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(announce.announce_release("v0.3.3", p), 0)
+            self.assertIn("not posted", out.getvalue())
             self.assertIsNone(announce.changelog_entry(p, "v9.9.9"))
             text = announce.release_post("v0.3.1", "x " * 400)
             self.assertLessEqual(len(text), 300)
