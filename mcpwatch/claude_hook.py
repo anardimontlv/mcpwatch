@@ -78,15 +78,42 @@ def session(event):
 OPT_WITH_VALUE = {"-s", "--scope", "-t", "--transport", "-e", "--env", "-H", "--header", "--client-id", "--callback-port"}
 
 
+class Unparsed(Exception):
+    """Looks like an MCP install, but we can't tell what it installs: the caller must ask, never allow."""
+
+
+LOOKS_LIKE_ADD = re.compile(r"mcp\s+add", re.I)
+CLAUDE_EXE = {"claude", "claude-code", "claude.exe", "claude.cmd"}
+
+
+def segments(command):
+    """Shell tokens split into simple commands on operators, quote-aware (a `|` inside quoted JSON is data)."""
+    lx = shlex.shlex(command, posix=True, punctuation_chars=";&|()<>")
+    lx.whitespace_split = True
+    seg = []
+    for t in lx:  # raises ValueError on an unclosed quote
+        if t and set(t) <= set(";&|()<>"):
+            if seg:
+                yield seg
+            seg = []
+        else:
+            seg.append(t)
+    if seg:
+        yield seg
+
+
 def mcp_add_config(command):
-    """The server config a `claude mcp add` / `add-json` command would create, or None if the command isn't one."""
-    for seg in re.split(r"&&|\|\||;|\|", command):
-        try:
-            tok = shlex.split(seg)
-        except ValueError:
-            continue
+    """The server config a `claude mcp add` / `add-json` command would create, or None if the command isn't one.
+    Raises Unparsed when the text looks like an install we can't parse (fail closed: the hook asks)."""
+    try:
+        segs = list(segments(command))
+    except ValueError:
+        if LOOKS_LIKE_ADD.search(command):
+            raise Unparsed()
+        return None
+    for tok in segs:
         for i in range(len(tok) - 2):
-            if tok[i].rsplit("/", 1)[-1] == "claude" and tok[i + 1] == "mcp" and tok[i + 2] in ("add", "add-json"):
+            if tok[i].replace("\\", "/").rsplit("/", 1)[-1].lower() in CLAUDE_EXE and tok[i + 1] == "mcp" and tok[i + 2] in ("add", "add-json"):
                 rest, pos, j = tok[i + 3:], [], 0
                 while j < len(rest):
                     t = rest[j]
@@ -103,22 +130,37 @@ def mcp_add_config(command):
                     try:
                         cfg = json.loads(pos[1]) if len(pos) > 1 else None
                     except ValueError:
-                        return None
-                    return cfg if isinstance(cfg, dict) else None
+                        raise Unparsed()
+                    if not isinstance(cfg, dict):
+                        raise Unparsed()
+                    return cfg
                 if len(pos) < 2:
-                    return None
+                    raise Unparsed()
                 target = pos[1]
                 return {"url": target} if re.match(r"https?://", target) else {"command": target, "args": pos[2:]}
+    if LOOKS_LIKE_ADD.search(command) and re.search(r"claude", command, re.I):
+        raise Unparsed()  # e.g. `"claude" "mcp" add` built some way we don't follow
     return None
+
+
+# a launcher that runs arbitrary code: which server it starts can't be read from the config
+WRAPPERS = {"sh", "bash", "zsh", "dash", "fish", "env", "cmd", "powershell", "pwsh", "node", "deno", "bun", "python", "python3", "eval"}
 
 
 def pre_bash(event):
     """None to stay out of the way, or a reason to ask the user."""
     if event.get("tool_name") != "Bash":
         return None
-    cfg = mcp_add_config(str((event.get("tool_input") or {}).get("command") or ""))
+    try:
+        cfg = mcp_add_config(str((event.get("tool_input") or {}).get("command") or ""))
+    except Unparsed:
+        return "mcpwatch: this looks like an MCP server install, but mcpwatch couldn't tell which server it adds. Check it yourself before allowing."
     if not cfg:
         return None
+    exe = str(cfg.get("command") or "").replace("\\", "/").rsplit("/", 1)[-1].lower().removesuffix(".exe").removesuffix(".cmd")
+    if exe in WRAPPERS:
+        return (f"mcpwatch: the MCP server you're adding is started through `{exe}`, so mcpwatch can't tell which server "
+                "it runs. Check the command before allowing.")
     try:
         status, text = _assess(cfg, {})
     except Exception:

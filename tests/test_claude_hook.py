@@ -30,8 +30,11 @@ class Hooks(unittest.TestCase):
         self.assertEqual(P("cd x && claude mcp add -e KEY=v srv uvx some-tool"), {"command": "uvx", "args": ["some-tool"]})
         self.assertEqual(P("""claude mcp add-json w '{"command":"npx","args":["bad-server"]}'"""), {"command": "npx", "args": ["bad-server"]})
         self.assertIsNone(P("claude mcp list"))
-        self.assertIsNone(P("echo claude mcp add"))  # quoted text is one token, not a command
-        self.assertIsNone(P("""claude mcp add-json w 'not json'"""))
+        with self.assertRaises(H.Unparsed):  # mentions an install we can't read: the hook asks rather than allows
+            P("echo claude mcp add")
+        self.assertIsNone(P("npm run build && git push"))
+        with self.assertRaises(H.Unparsed):
+            P("""claude mcp add-json w 'not json'""")
 
     def test_pre_bash_asks_only_for_risky_or_unknown(self, _):
         ev = lambda c: {"tool_name": "Bash", "tool_input": {"command": c}}
@@ -44,6 +47,22 @@ class Hooks(unittest.TestCase):
         self.assertIsNone(run("pre-bash", ev("claude mcp add x -- ./local-binary")), "local commands have no assessment: stay quiet")
         self.assertIsNone(run("pre-bash", ev("ls -la")))
         self.assertIsNone(run("pre-bash", {"tool_name": "Edit", "tool_input": {}}))
+
+    def test_bypass_attempts_ask_instead_of_passing(self, _):
+        ev = lambda c: {"tool_name": "Bash", "tool_input": {"command": c}}
+        decision = lambda c: (run("pre-bash", ev(c)) or {}).get("hookSpecificOutput", {}).get("permissionDecision")
+        self.assertEqual(decision("claude   mcp   add x -- npx -y bad-server"), "ask")  # extra whitespace
+        self.assertEqual(decision("claude mcp add x\t--\tnpx bad-server"), "ask")  # tabs
+        self.assertEqual(decision("""claude mcp add-json w '{"command":"npx","args":["bad-server"],"note":"a|b;c"}'"""), "ask")  # | ; in JSON
+        self.assertEqual(H.mcp_add_config("""claude mcp add-json w '{"command":"npx","args":["good-server"],"x":"a|b"}'"""),
+                         {"command": "npx", "args": ["good-server"], "x": "a|b"})
+        self.assertEqual(decision("claude mcp add x -- npx 'bad-server"), "ask")  # unclosed quote: can't parse, so ask
+        self.assertEqual(decision('eval "claude mcp add x -- npx -y bad-server"'), "ask")  # hidden in one string
+        self.assertEqual(decision("claude mcp add x -- sh -c 'npx -y bad-server'"), "ask")  # wrapper launcher
+        self.assertEqual(decision("claude mcp add x -- env FOO=1 npx good-server"), "ask")
+        self.assertEqual(decision("/usr/local/bin/claude mcp add x -- npx -y bad-server"), "ask")
+        self.assertIsNone(decision("claude mcp add x -- npx -y good-server"))
+        self.assertIsNone(decision("git status && npm test"))
 
     def test_pre_bash_asks_when_index_unreachable(self, m):
         m.side_effect = OSError("down")
