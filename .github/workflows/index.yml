@@ -35,6 +35,7 @@ jobs:
         run: |
           mkdir -p prev
           git fetch -q origin site && git archive origin/site site/d | tar -x -C prev || echo "no previous site: baseline run"
+          git fetch -q origin state && git show origin/state:text.json.gz > prev/text.json.gz || { rm -f prev/text.json.gz; echo "no tool-text store: no word diffs today"; }
           git clone -q --depth 1 --branch history --single-branch "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" hist \
             || { mkdir -p hist && git -C hist init -q -b history && git -C hist remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git"; }
       - name: index
@@ -44,9 +45,9 @@ jobs:
         run: |
           if [ "$BASELINE" = "true" ]; then
             rm -f "hist/$(date -u +%F).json"
-            python -m mcpwatch.index --out site --history hist
+            python -m mcpwatch.index --out site --history hist --text-out text.json.gz
           else
-            python -m mcpwatch.index --out site --prev prev/site/d --history hist
+            python -m mcpwatch.index --out site --prev prev/site/d --history hist --text-prev prev/text.json.gz --text-out text.json.gz
           fi
       - name: sanity-check output before publishing
         run: |
@@ -82,6 +83,19 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A && git commit -q -m "index $(date -u +%F)"
           git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" site
+      - name: save today's tool texts for tomorrow's radar diffs (orphan state branch, force-pushed; never blocks publishing)
+        continue-on-error: true
+        env: { GH_TOKEN: "${{ github.token }}", REPO: "${{ github.repository }}" }
+        run: |
+          [ -f text.json.gz ] || exit 0
+          size=$(stat -c %s text.json.gz); echo "tool-text store: $size bytes"
+          [ "$size" -lt 95000000 ] || { echo "too large for one git file: skipping (radar diffs pause)"; exit 0; }
+          mkdir -p /tmp/state && cp text.json.gz /tmp/state/ && cd /tmp/state
+          git init -q -b state
+          git config user.name "mcpwatch-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A && git commit -q -m "tool texts $(date -u +%F)"
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" state
       - name: reconcile plans with Dodo Payments (repairs missed webhooks; never fails the job, skips without DODO_API_KEY)
         continue-on-error: true
         env:

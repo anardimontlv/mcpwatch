@@ -326,6 +326,9 @@ th{font-size:.75rem;text-transform:uppercase;letter-spacing:.05em;color:var(--mu
 .rbar input[type=search]{flex:1 1 220px;width:auto;min-height:36px;border-radius:99px;font-size:.875rem}
 .rdet summary,.legend-why summary,.routine summary{cursor:pointer;color:var(--acc);font-size:.875rem;margin-top:6px}
 .legend-why{margin:0 0 8px}.why{border-left:3px solid var(--line);padding:2px 0 2px 12px;margin:10px 0;font-size:.9375rem}.why p{margin:0 0 4px}
+.tdiff{margin:10px 0;font-size:.875rem}.tdiff code{font-size:.8125rem;font-weight:600}.dh{margin:4px 0 0;line-height:1.5}
+del{background:#fde2e1;color:#8a1c14;text-decoration:line-through}ins{background:#dcf5e3;color:#14532d;text-decoration:none}
+@media (prefers-color-scheme:dark){del{background:#4a1d1a;color:#fecaca}ins{background:#123524;color:#bbf7d0}}
 .tl{font-size:.875rem;margin:8px 0}.tl code{font-size:.8125rem}.routine{margin-top:16px}
 .b-lo{background:var(--sf);color:var(--mut);border-color:var(--line)}.b-ok{background:rgb(26 127 55/.1);color:#116329;border-color:rgb(26 127 55/.35)}
 @media (prefers-color-scheme:dark){.b-ok{color:#7ee2a0}}
@@ -505,8 +508,14 @@ function row(it){
  other.forEach(c=>{if((c.kind==='auth_dropped'&&ks.includes('endpoint stopped requiring credentials'))||(c.kind==='grade_changed'&&ks.includes('grade dropped')))return;parts.push(String(c.kind).replace(/_/g,' ')+(c.detail?': '+c.detail:''))});
  li.append($('p',parts.join(' · ')||(ks.includes('endpoint stopped requiring credentials')?'Tools newly observed: no earlier tool list to compare, so this is the new baseline':'No tool changes'),'rsum mut sm'));
  const why=ks.filter(k=>EX[k]);
- if(Object.keys(g).length||why.length){const d=$('details',null,'rdet');const hasT=Object.keys(g).length;d.append($('summary',why.length&&hasT?'Why it matters and tool details':why.length?'Why it matters':'Tool details'));
+ const df=it.diff||{},dk=Object.keys(df),sch=(it.changes||[]).filter(c=>c.schema).map(c=>c.detail);
+ if(Object.keys(g).length||why.length){const d=$('details',null,'rdet');const hasT=Object.keys(g).length;d.append($('summary',dk.length?(why.length?'What changed and why it matters':'What changed'):why.length&&hasT?'Why it matters and tool details':why.length?'Why it matters':'Tool details'));
   why.forEach(k=>{const w=$('div',null,'why');w.append($('p',EX[k].why),$('p','What to do: '+EX[k].do,'mut'));d.append(w)});
+  dk.slice(0,12).forEach(t=>{const w=$('div',null,'tdiff');w.append($('code',t,'wrap'));
+   (df[t]||[]).forEach(h=>{if(h.more){w.append($('p','… more changes in this description','mut sm'));return}
+    const p=$('p',null,'dh wrap');if(h.c)p.append($('span','…'+h.c,'mut'));if(h['-'])p.append($('del',h['-']));if(h['+'])p.append($('ins',h['+']));w.append(p)});d.append(w)});
+  if(dk.length>12)d.append($('p','… and '+(dk.length-12)+' more changed descriptions','mut sm'));
+  if(sch.length)d.append($('p','Input schema changed (same description): '+sch.slice(0,20).join(', ')+(sch.length>20?' …':''),'tl mut'));
   Object.keys(KIND).forEach(k=>{if(!g[k])return;const p=$('p',null,'tl');p.append($('strong',KIND[k]+' ('+g[k].length+') '));
    p.append($('code',g[k].slice(0,40).join(', ')+(g[k].length>40?' … and '+(g[k].length-40)+' more':''),'wrap'));d.append(p)});
   li.append(d)}
@@ -713,10 +722,50 @@ def load_prev(d):
     return prev
 
 
-def track_changes(results, prev, today=None):
+# a standalone count ("7,867 tools", "2062 sources."), never part of an IP, URL, path, date, version or identifier
+NUM = re.compile(r"(?<![\w./:@#-])\d[\d,]*(?![\w/:@-]|[.,]\d|\.\w)")
+
+
+def numbers_only(a, b):
+    """True when two texts differ only in standalone counts ("7,867 tools" -> "7,901 tools"): live counters, not changes.
+    A changed address, URL, version or date is a real change."""
+    return a != b and NUM.sub("#", a) == NUM.sub("#", b)
+
+
+def text_diff(a, b, hunks=3, cap=240):
+    """Word-level before/after snippets for the radar: [{"c": context before, "-": removed, "+": added}], at most `hunks`."""
+    import difflib
+    wa, wb = re.split(r"(\s+)", a), re.split(r"(\s+)", b)
+    out = []
+    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, wa, wb, autojunk=False).get_opcodes():
+        if op == "equal":
+            continue
+        if len(out) == hunks:
+            out.append({"more": True})
+            break
+        out.append({"c": "".join(wa[max(0, i1 - 12):i1])[-80:], "-": "".join(wa[i1:i2])[:cap], "+": "".join(wb[j1:j2])[:cap]})
+    return out
+
+
+def tool_texts(results, old_text):
+    """Tool hash -> description for every tool in today's index (tomorrow's diffs need it). A server not re-read today
+    keeps its texts from the previous store."""
+    out = {}
+    for r in results:
+        for n, h in (r.get("fp") or {}).items():
+            t = r["tool_text"].get(n)
+            t = t if t is not None else old_text.get(h)
+            if t is not None:
+                out[h] = t
+    return out
+
+
+def track_changes(results, prev, today=None, old_text=None):
     """Diff each server against yesterday; servers unreachable today keep yesterday's fingerprints (and their
-    old verified date, so clients can fail on staleness)."""
+    old verified date, so clients can fail on staleness). With yesterday's texts (old_text: hash -> description),
+    a description whose only change is its numbers is dropped, and real description changes carry a word diff."""
     today = today or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    old_text = old_text or {}
     items = []
     for r in results:
         old = prev.get(slug(r["name"])) or {}
@@ -727,12 +776,25 @@ def track_changes(results, prev, today=None):
             vd = old.get("vd")  # only a real, non-future date may be carried forward
             r["verified"] = vd if isinstance(vd, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", vd) and vd <= today else None
         cur = {"h": r["fp"], "a": r["auth"] if r["auth"] != "down" else old.get("a"), "g": r["grade"], "p": r["pk"], "rv": RULES_VERSION}
-        ch = diff(old, cur)
+        ch, diffs = diff(old, cur), {}
+        for c in ch[:]:
+            if c["kind"] != "tool_changed":
+                continue
+            t = c["detail"]
+            ot, nt = old_text.get((old.get("h") or {}).get(t)), r["tool_text"].get(t)
+            if ot is None or nt is None:
+                continue
+            if ot == nt:
+                c["schema"] = True  # same description, new fingerprint: the input schema changed
+            elif numbers_only(ot, nt):
+                ch.remove(c)
+            else:
+                diffs[t] = text_diff(ot, nt)
         if ch:
             full = {c["detail"]: r["tool_text"].get(c["detail"], "") for c in ch if c["kind"] in ("tool_changed", "tool_added")}
             why = notable_reasons(ch, full)
             items.append({"slug": slug(r["name"]), "name": r["name"], "changes": ch, "notable": why,
-                          "new_text": {k: v[:300] for k, v in full.items()}})
+                          "new_text": {k: v[:300] for k, v in full.items()}, **({"diff": diffs} if diffs else {})})
     items.sort(key=lambda x: (not x["notable"], -sum(c["sev"] == "high" for c in x["changes"])))
     return items
 
@@ -795,6 +857,8 @@ def main(argv=None):
     ap.add_argument("--prev", help="previous site's d/ shard dir, for change detection")
     ap.add_argument("--history", help="dir of daily change files (the history branch checkout)")
     ap.add_argument("--render-from", help="re-render pages from a published site dir (no registry fetch, no probes)")
+    ap.add_argument("--text-prev", help="yesterday's tool-text store (text.json.gz), for word diffs on the radar")
+    ap.add_argument("--text-out", help="write today's tool-text store here")
     a = ap.parse_args(argv)
     if a.render_from:
         return render_only(a.render_from, a.out)
@@ -804,7 +868,19 @@ def main(argv=None):
         results = list(ex.map(lambda s: assess(s, not a.no_probe), servers))
     prev = load_prev(a.prev) if a.prev else {}
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    items = track_changes(results, prev, today)
+    old_text = {}
+    if a.text_prev and os.path.exists(a.text_prev):
+        import gzip
+        try:
+            with gzip.open(a.text_prev, "rt", encoding="utf-8") as fh:
+                old_text = json.load(fh)
+        except (OSError, ValueError):
+            old_text = {}  # a broken store only costs today's diffs
+    items = track_changes(results, prev, today, old_text)
+    if a.text_out:
+        import gzip
+        with gzip.open(a.text_out, "wt", encoding="utf-8", compresslevel=9) as fh:
+            json.dump(tool_texts(results, old_text), fh, separators=(",", ":"))
     changes = []
     if a.history:
         os.makedirs(a.history, exist_ok=True)
