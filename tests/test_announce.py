@@ -103,3 +103,29 @@ class WeeklyShipped(unittest.TestCase):
             self.assertEqual(announce.changelog_entry(p, "v0.4.0"), "New thing.")
             quiet = announce.weekly_article({"servers": 1, "open": 1}, [{"date": "2026-12-20", "items": []}], changelog=p)
             self.assertNotIn("What shipped", quiet["article"]["body_markdown"])
+
+
+class DeleteRelease(unittest.TestCase):
+    def test_deletes_only_exact_release_posts(self):
+        from mcpwatch import announce
+        calls = []
+
+        def fake(method, url, body=None, headers=None, timeout=20):
+            calls.append((method, url, body))
+            if url.endswith("verify_credentials"):
+                return {"id": "1"}
+            if "/statuses?" in url:
+                return [{"id": "a", "content": "<p>mcpwatch v0.3.3: Fix.</p>"}, {"id": "b", "content": "<p>mcpwatch v0.3.2: Plugin.</p>"},
+                        {"id": "c", "content": "<p>Radar: mcpwatch v0.3.3: is not a release post</p>"}, {"id": "d", "content": "<p>mcpwatch v0.3.33: other</p>"}]
+            if url.endswith("createSession"):
+                return {"did": "did:x", "accessJwt": "t"}
+            if "listRecords" in url:
+                return {"records": [{"uri": "at://did:x/app.bsky.feed.post/r1", "value": {"text": "mcpwatch v0.3.4: Fix."}},
+                                    {"uri": "at://did:x/app.bsky.feed.post/r2", "value": {"text": "mcpwatch v0.3.5: Final."}}]}
+            return {}
+        env = {"MASTODON_INSTANCE": "https://m.example", "MASTODON_TOKEN": "t", "BLUESKY_HANDLE": "h", "BLUESKY_APP_PASSWORD": "p"}
+        with mock.patch.object(announce, "http", side_effect=fake), mock.patch.dict(os.environ, env), redirect_stdout(io.StringIO()):
+            done = announce.delete_release_posts(["v0.3.3", "0.3.4"])
+        self.assertEqual(done, {"bluesky": 1, "mastodon": 1})
+        self.assertIn(("DELETE", "https://m.example/api/v1/statuses/a", None), calls)
+        self.assertEqual([b["rkey"] for m, u, b in calls if u.endswith("deleteRecord")], ["r1"])

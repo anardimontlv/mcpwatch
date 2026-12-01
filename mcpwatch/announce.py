@@ -8,7 +8,7 @@ Aggregates only: public posts never name a server (named details live on the sit
 Each channel is skipped unless its secrets are set, and a failure on one channel never fails the pipeline.
 Posts are idempotent per day via a marker file in the history branch checkout (--state).
 """
-import argparse, datetime, json, os, sys, urllib.error, urllib.request
+import argparse, datetime, json, os, sys, urllib.error, urllib.parse, urllib.request
 from mcpwatch.explain import EXPLAIN
 
 SITE = "https://www.mcpwatch.io"
@@ -103,6 +103,36 @@ def post_mastodon(text, key):
     http("POST", f"{inst}/api/v1/statuses", {"status": text, "visibility": "public"},
          {"Authorization": f"Bearer {token}", "Idempotency-Key": key})
     return "posted"
+
+
+def delete_release_posts(versions):
+    """Delete this account's own release posts for exactly these versions (text starts with 'mcpwatch vX.Y.Z: ').
+    Only the 40 most recent posts are looked at; anything else is left alone."""
+    import html as H, re
+    prefixes = tuple(f"mcpwatch v{v.lstrip('v')}: " for v in versions)
+    done = {"bluesky": 0, "mastodon": 0}
+    inst, token = os.environ.get("MASTODON_INSTANCE", "").rstrip("/"), os.environ.get("MASTODON_TOKEN")
+    if inst.startswith("https://") and token:
+        auth = {"Authorization": f"Bearer {token}"}
+        me = http("GET", f"{inst}/api/v1/accounts/verify_credentials", headers=auth)
+        for st in http("GET", f"{inst}/api/v1/accounts/{me['id']}/statuses?limit=40&exclude_reblogs=true", headers=auth):
+            text = H.unescape(re.sub(r"<[^>]+>", "", st.get("content", "").replace("<br>", "\n").replace("</p><p>", "\n\n")))
+            if text.startswith(prefixes):
+                http("DELETE", f"{inst}/api/v1/statuses/{st['id']}", headers=auth)
+                done["mastodon"] += 1
+    handle, pw = os.environ.get("BLUESKY_HANDLE"), os.environ.get("BLUESKY_APP_PASSWORD")
+    if handle and pw:
+        sess = http("POST", "https://bsky.social/xrpc/com.atproto.server.createSession", {"identifier": handle, "password": pw})
+        auth = {"Authorization": f"Bearer {sess['accessJwt']}"}
+        recs = http("GET", "https://bsky.social/xrpc/com.atproto.repo.listRecords?repo=" + urllib.parse.quote(sess["did"])
+                    + "&collection=app.bsky.feed.post&limit=40", headers=auth)
+        for r in recs.get("records", []):
+            if str(r.get("value", {}).get("text", "")).startswith(prefixes):
+                http("POST", "https://bsky.social/xrpc/com.atproto.repo.deleteRecord",
+                     {"repo": sess["did"], "collection": "app.bsky.feed.post", "rkey": r["uri"].rsplit("/", 1)[-1]}, auth)
+                done["bluesky"] += 1
+    print(f"deleted release posts: bluesky={done['bluesky']}, mastodon={done['mastodon']}")
+    return done
 
 
 def weekly_article(stats, changes, changelog=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "CHANGELOG.md")):
@@ -221,7 +251,11 @@ def main(argv=None):
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--release", help="post a release announcement for this tag (e.g. v0.3.1) instead of the radar")
     ap.add_argument("--changelog", default="CHANGELOG.md")
+    ap.add_argument("--delete-release", nargs="+", metavar="VERSION", help="delete our own release posts for these versions")
     a = ap.parse_args(argv)
+    if a.delete_release:
+        delete_release_posts(a.delete_release)
+        return 0
     if a.release:
         return announce_release(a.release, a.changelog, a.dry_run)
     try:

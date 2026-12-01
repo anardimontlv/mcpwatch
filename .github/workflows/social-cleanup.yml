@@ -1,0 +1,26 @@
+name: social cleanup
+# Manual only: delete our own Bluesky/Mastodon release posts for the given versions (exact "mcpwatch vX.Y.Z: " prefix).
+on:
+  workflow_dispatch:
+    inputs:
+      versions:
+        description: "Space-separated versions whose release posts to delete, e.g. 0.3.3 0.3.4"
+        required: true
+permissions: { contents: read }
+jobs:
+  delete:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with: { python-version: "3.12" }
+      - name: delete release posts
+        env:
+          VERSIONS: ${{ inputs.versions }}
+          BLUESKY_HANDLE: ${{ secrets.BLUESKY_HANDLE }}
+          BLUESKY_APP_PASSWORD: ${{ secrets.BLUESKY_APP_PASSWORD }}
+          MASTODON_INSTANCE: ${{ secrets.MASTODON_INSTANCE }}
+          MASTODON_TOKEN: ${{ secrets.MASTODON_TOKEN }}
+        run: |
+          echo "$VERSIONS" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+( [0-9]+\.[0-9]+\.[0-9]+)*$' || { echo "versions must look like 0.3.3 0.3.4"; exit 1; }
+          python -m mcpwatch.announce --delete-release $VERSIONS
