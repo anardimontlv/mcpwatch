@@ -3,6 +3,9 @@
 One short paragraph per release, headed `## <version> (<YYYY-MM-DD>)`. The release workflow posts it to Bluesky and
 Mastodon, and the weekly dev.to article lists the releases of that week.
 
+## 0.3.5 (2026-12-01)
+The install check also asks when a server is started through a shell, `cmd /c` or another wrapper, and when an MCP command uses shell variables or expansion it can't see through.
+
 ## 0.3.4 (2026-12-01)
 The plugin's install check now looks at every server a command adds, sees through common shell obfuscation, and asks about local commands it can't assess.
 

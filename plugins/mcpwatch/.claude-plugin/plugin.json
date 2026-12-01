@@ -1,6 +1,6 @@
 {
   "name": "mcpwatch",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "description": "Checks MCP servers against the public mcpwatch index before and while your agent uses them.",
   "author": { "name": "Amir Nardimon", "url": "https://www.mcpwatch.io" },
   "homepage": "https://www.mcpwatch.io",

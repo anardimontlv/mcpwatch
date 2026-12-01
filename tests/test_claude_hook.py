@@ -72,6 +72,15 @@ class Hooks(unittest.TestCase):
         self.assertEqual(decision("claude mcp${IFS}add x -- npx -y bad-server"), "ask")
         self.assertEqual(decision('c=claude; $c mcp add x -- npx -y bad-server'), "ask")
         self.assertEqual(decision("claude mcp add a -- npx good-server && sh -c 'claude mcp add b -- npx bad-server'"), "ask")
+        # wrappers: what they run can't be read from the config, even when the visible package is fine
+        self.assertEqual(decision("claude mcp add x -- cmd /c npx -y good-server"), "ask")
+        self.assertEqual(decision("claude mcp add x -- bash -c 'npx -y good-server'"), "ask")
+        # indirection anywhere in an mcp command: variables, eval of a variable, here-docs
+        self.assertEqual(decision('claude mcp add a -- npx good-server && eval "$X"'), "ask")
+        self.assertEqual(decision("claude mcp add a -- npx -y $PKG"), "ask")
+        r = run("pre-bash", ev("claude mcp add a -e TOKEN=$T -- npx -y good-server"))["hookSpecificOutput"]["permissionDecisionReason"]
+        self.assertIn("shell variables or expansion", r)
+        self.assertIsNone(decision("echo $HOME && ls"), "no mcp in the command: expansion is irrelevant")
 
     def test_pre_bash_asks_when_index_unreachable(self, m):
         m.side_effect = OSError("down")

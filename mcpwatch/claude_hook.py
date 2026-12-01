@@ -81,8 +81,17 @@ OPT_WITH_VALUE = {"-s", "--scope", "-t", "--transport", "-e", "--env", "-H", "--
 class Unparsed(Exception):
     """Looks like an MCP install, but we can't tell what it installs: the caller must ask, never allow."""
 
+    def __init__(self, why="mcpwatch couldn't tell which server it adds"):
+        super().__init__(why)
+        self.why = why
+
 
 LOOKS_LIKE_ADD = re.compile(r"mcp\s+add", re.I)
+# shell expansion or indirection: with any `mcp` in the command, what actually runs can't be read from the text
+INDIRECTION = re.compile(r"\$|`|<<|\beval\b|\bsource\b|(?:^|[\s;&|])\.\s|\bxargs\b|base64|\b(?:ba|z|da|k)?sh\s+-\w*c", re.I)
+# launchers whose real behaviour can't be read from the config (cmd /c also runs anything after & or |)
+WRAPPERS = {"sh", "bash", "zsh", "dash", "ksh", "fish", "env", "cmd", "powershell", "pwsh", "node", "deno", "bun",
+            "python", "python3", "perl", "ruby", "eval", "exec", "xargs", "nohup", "sudo"}
 CLAUDE_EXE = {"claude", "claude-code", "claude.exe", "claude.cmd"}
 
 
@@ -139,6 +148,8 @@ def mcp_add_configs(command):
     """Every server config the `claude mcp add` / `add-json` commands in `command` would create ([] if none).
     Raises Unparsed when the text looks like an install we can't fully read (fail closed: the hook asks).
     A guardrail against unvetted installs, not a sandbox: Claude Code's permission prompt stays the boundary."""
+    if re.search(r"mcp", normalized(command), re.I) and INDIRECTION.search(command):
+        raise Unparsed("it uses shell variables or expansion, so mcpwatch can't be sure which server it adds")
     try:
         segs = list(segments(command))
     except ValueError:
@@ -170,10 +181,14 @@ def pre_bash(event):
         return None
     try:
         cfgs = mcp_add_configs(str((event.get("tool_input") or {}).get("command") or ""))
-    except Unparsed:
-        return "mcpwatch: this looks like an MCP server install, but mcpwatch couldn't tell which server it adds. Check it yourself before allowing."
+    except Unparsed as e:
+        return f"mcpwatch: this looks like an MCP server install, but {e.why}. Check it yourself before allowing."
     reasons, cache = [], {}
     for cfg in cfgs:
+        exe = str(cfg.get("command") or "").replace("\\", "/").rsplit("/", 1)[-1].lower().removesuffix(".exe").removesuffix(".cmd")
+        if exe in WRAPPERS:
+            reasons.append(f"is started through `{exe}`, so mcpwatch can't tell which server it runs")
+            continue
         try:
             status, text = _assess(cfg, cache)
         except Exception:

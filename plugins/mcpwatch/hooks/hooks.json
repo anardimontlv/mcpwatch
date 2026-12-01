@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "uvx --quiet --from 'mcpwatch-io==0.3.4' mcpwatch-hook session",
+            "command": "uvx --quiet --from 'mcpwatch-io==0.3.5' mcpwatch-hook session",
             "timeout": 90
           }
         ]
@@ -18,7 +18,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "uvx --quiet --from 'mcpwatch-io==0.3.4' mcpwatch-hook pre-bash",
+            "command": "uvx --quiet --from 'mcpwatch-io==0.3.5' mcpwatch-hook pre-bash",
             "timeout": 60
           }
         ]
