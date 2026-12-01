@@ -112,16 +112,19 @@ def delete_release_posts(versions):
     prefixes = tuple(f"mcpwatch v{v.lstrip('v')}: " for v in versions)
     done = {"bluesky": 0, "mastodon": 0}
     inst, token = os.environ.get("MASTODON_INSTANCE", "").rstrip("/"), os.environ.get("MASTODON_TOKEN")
-    if inst.startswith("https://") and token:
+    def mastodon():
         auth = {"Authorization": f"Bearer {token}"}
-        me = http("GET", f"{inst}/api/v1/accounts/verify_credentials", headers=auth)
-        for st in http("GET", f"{inst}/api/v1/accounts/{me['id']}/statuses?limit=40&exclude_reblogs=true", headers=auth):
+        try:
+            me = http("GET", f"{inst}/api/v1/accounts/verify_credentials", headers=auth)
+        except urllib.error.HTTPError:  # a write-only token can't read its account: our posts are public, look them up
+            me = http("GET", f"{inst}/api/v1/accounts/lookup?acct=" + urllib.parse.quote(os.environ.get("MASTODON_ACCOUNT", "mcpwatch")))
+        for st in http("GET", f"{inst}/api/v1/accounts/{me['id']}/statuses?limit=40&exclude_reblogs=true"):
             text = H.unescape(re.sub(r"<[^>]+>", "", st.get("content", "").replace("<br>", "\n").replace("</p><p>", "\n\n")))
             if text.startswith(prefixes):
-                http("DELETE", f"{inst}/api/v1/statuses/{st['id']}", headers=auth)
+                http("DELETE", f"{inst}/api/v1/statuses/{st['id']}", headers=auth)  # only our own can be deleted
                 done["mastodon"] += 1
-    handle, pw = os.environ.get("BLUESKY_HANDLE"), os.environ.get("BLUESKY_APP_PASSWORD")
-    if handle and pw:
+
+    def bluesky():
         sess = http("POST", "https://bsky.social/xrpc/com.atproto.server.createSession", {"identifier": handle, "password": pw})
         auth = {"Authorization": f"Bearer {sess['accessJwt']}"}
         recs = http("GET", "https://bsky.social/xrpc/com.atproto.repo.listRecords?repo=" + urllib.parse.quote(sess["did"])
@@ -131,6 +134,14 @@ def delete_release_posts(versions):
                 http("POST", "https://bsky.social/xrpc/com.atproto.repo.deleteRecord",
                      {"repo": sess["did"], "collection": "app.bsky.feed.post", "rkey": r["uri"].rsplit("/", 1)[-1]}, auth)
                 done["bluesky"] += 1
+
+    handle, pw = os.environ.get("BLUESKY_HANDLE"), os.environ.get("BLUESKY_APP_PASSWORD")
+    for name, ok, fn in (("mastodon", inst.startswith("https://") and token, mastodon), ("bluesky", handle and pw, bluesky)):
+        if ok:
+            try:
+                fn()
+            except Exception as e:  # one network failing must not stop the other
+                print(f"{name}: failed ({type(e).__name__}{' ' + str(e.code) if hasattr(e, 'code') else ''})")
     print(f"deleted release posts: bluesky={done['bluesky']}, mastodon={done['mastodon']}")
     return done
 
