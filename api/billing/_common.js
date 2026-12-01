@@ -1,14 +1,21 @@
 // Shared by /api/billing/*: everything here is unreachable unless BILLING_ENABLED is set.
 const L = require("../_lib");
 
-const PLAN_PRICE = (plan) => ({ pro: process.env.PADDLE_PRICE_PRO, team: process.env.PADDLE_PRICE_TEAM }[plan]);
+const PLAN_PRODUCT = (plan) => ({ pro: process.env.DODO_PRODUCT_PRO, team: process.env.DODO_PRODUCT_TEAM }[plan]);
 
-// price id -> plan; team wins if a subscription somehow carries both
-function planOfPrices(priceIds) {
-  if (process.env.PADDLE_PRICE_TEAM && priceIds.includes(process.env.PADDLE_PRICE_TEAM)) return "team";
-  if (process.env.PADDLE_PRICE_PRO && priceIds.includes(process.env.PADDLE_PRICE_PRO)) return "pro";
+// Dodo product id -> plan
+function planOfProduct(id) {
+  if (id && id === process.env.DODO_PRODUCT_TEAM) return "team";
+  if (id && id === process.env.DODO_PRODUCT_PRO) return "pro";
   return null;
 }
+
+// Dodo subscription status -> ours (EFFECTIVE_PLAN and mcpwatch/digest.py read ours). Dodo statuses: pending, active,
+// on_hold (renewal payment failed), paused, cancelled, failed, expired (OpenAPI list_subscriptions_handler, 2026-12-01).
+// on_hold gets the past_due 7-day grace; pending (never paid) maps to nothing and is ignored.
+// Keep in step with STATUS in mcpwatch/billing_sync.py.
+const STATUS = { active: "active", on_hold: "past_due", past_due: "past_due", paused: "paused",
+  cancelled: "canceled", expired: "canceled", failed: "canceled" };
 
 // POST bodies for checkout/portal: billing on, valid manage token. Disabled looks like a missing route.
 async function billingUser(req) {
@@ -22,4 +29,4 @@ async function billingUser(req) {
   return { body, user };
 }
 
-module.exports = { PLAN_PRICE, planOfPrices, billingUser };
+module.exports = { PLAN_PRODUCT, planOfProduct, STATUS, billingUser };

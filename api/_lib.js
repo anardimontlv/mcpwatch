@@ -51,19 +51,18 @@ async function fetchJSON(url) {
   return r.json();
 }
 
-// ---- Paddle Billing REST (no SDK, no Paddle.js). Shapes checked against developer.paddle.com and the official
-// node SDK source (github.com/PaddleHQ/paddle-node-sdk: src/internal/api/constants.ts for base URLs, client.ts for auth).
-const PADDLE_BASE = { production: "https://api.paddle.com", sandbox: "https://sandbox-api.paddle.com" };
-async function paddleFetch(method, path, body) {
-  const base = PADDLE_BASE[process.env.PADDLE_ENV === "production" ? "production" : "sandbox"];
-  const r = await fetch(base + path, {
+// ---- Dodo Payments REST (no SDK). Base URLs, Bearer auth: docs.dodopayments.com/api-reference (OpenAPI servers:
+// test.dodopayments.com, live.dodopayments.com), checked 2026-12-01.
+const DODO_BASE = { live: "https://live.dodopayments.com", test: "https://test.dodopayments.com" };
+async function dodoFetch(method, path, body) {
+  const r = await fetch(DODO_BASE[process.env.DODO_ENV === "live" ? "live" : "test"] + path, {
     method,
-    headers: { Authorization: `Bearer ${process.env.PADDLE_API_KEY}`, "Content-Type": "application/json" },
+    headers: { Authorization: `Bearer ${process.env.DODO_API_KEY}`, "Content-Type": "application/json" },
     body: body ? JSON.stringify(body) : undefined,
     signal: AbortSignal.timeout(10000),
   });
   if (!r.ok) { // never log bodies: they carry customer data
-    console.error(`paddle ${method} ${path.split("?")[0].replace(/\/(ctm|sub|txn)_[a-z0-9]+/g, "/$1_…")}: HTTP ${r.status}`);
+    console.error(`dodo ${method} ${path.split("?")[0].replace(/\/(cus|sub|pay|cks)_[A-Za-z0-9]+/g, "/$1_…")}: HTTP ${r.status}`);
     throw new HttpError(502, "the billing provider is unavailable, try again shortly");
   }
   return r.json();
@@ -109,7 +108,7 @@ async function githubRepoInfo(repo) {
   return { id: String(j.id), owner_id: String(j.owner && j.owner.id), owner: String(j.owner && j.owner.login) };
 }
 
-const deps = { sql: neonSql, sendMail: resendSend, fetchJSON, fetchText, githubRepoInfo, paddle: paddleFetch, slackPost };
+const deps = { sql: neonSql, sendMail: resendSend, fetchJSON, fetchText, githubRepoInfo, billing: dodoFetch, slackPost };
 const sql = (query, params = []) =>
   deps.sql(query, params.map((p) => (p == null ? null : typeof p === "object" ? JSON.stringify(p) : String(p))));
 const sendMail = (m) => deps.sendMail(m);
@@ -137,9 +136,11 @@ function ensureSchema() {
       `CREATE TABLE IF NOT EXISTS ratelimit (k text NOT NULL, at timestamptz NOT NULL DEFAULT now())`,
       // billing (inert unless BILLING_ENABLED): plan is what was bought, plan_status gates it (see EFFECTIVE_PLAN)
       `ALTER TABLE users ADD COLUMN IF NOT EXISTS plan text NOT NULL DEFAULT 'free' CHECK (plan IN ('free', 'pro', 'team')),
-        ADD COLUMN IF NOT EXISTS paddle_customer_id text, ADD COLUMN IF NOT EXISTS paddle_subscription_id text UNIQUE,
+        ADD COLUMN IF NOT EXISTS billing_customer_id text, ADD COLUMN IF NOT EXISTS billing_subscription_id text UNIQUE,
         ADD COLUMN IF NOT EXISTS plan_status text, ADD COLUMN IF NOT EXISTS plan_updated_at timestamptz,
         ADD COLUMN IF NOT EXISTS past_due_since timestamptz`,
+      // Paddle never went live (moved to Dodo Payments 2026-12-01): its columns held no customers
+      `ALTER TABLE users DROP COLUMN IF EXISTS paddle_customer_id, DROP COLUMN IF EXISTS paddle_subscription_id`,
       `CREATE TABLE IF NOT EXISTS webhook_events (event_id text PRIMARY KEY, received_at timestamptz NOT NULL DEFAULT now())`,
       `DELETE FROM webhook_events WHERE received_at < now() - interval '90 days'`,
       `CREATE INDEX IF NOT EXISTS ratelimit_k_at ON ratelimit (k, at)`,
@@ -182,8 +183,8 @@ async function issueToken(userId, kind) {
     [userId, kind, hash(t), TOKEN_TTL[kind]]);
   return t;
 }
-// The plan a user gets right now, enforced by subscription status: canceled/paused (Paddle flips the status at the
-// period end) mean free; past_due keeps the plan for a 7-day grace. mcpwatch/digest.py has the same expression.
+// The plan a user gets right now, enforced by subscription status: canceled/paused (the provider flips the status at
+// the period end) mean free; past_due keeps the plan for a 7-day grace. mcpwatch/digest.py has the same expression.
 const EFFECTIVE_PLAN = `CASE WHEN u.plan <> 'free' AND (u.plan_status IN ('active', 'trialing')
   OR (u.plan_status = 'past_due' AND u.past_due_since > now() - interval '7 days')) THEN u.plan ELSE 'free' END`;
 // Team policy: which checks fail a repo's report. Unknown keys are dropped; grades compare A (best) to F.
@@ -225,7 +226,7 @@ function planLimit(plan) {
 
 // The user behind an unexpired token of exactly this kind (with effective plan), or undefined.
 const tokenUser = async (kind, t) => (await sql(
-  `SELECT u.id, u.email, ${EFFECTIVE_PLAN} AS plan, u.paddle_customer_id, u.paddle_subscription_id, u.slack_webhook, u.team_owner, u.policy
+  `SELECT u.id, u.email, ${EFFECTIVE_PLAN} AS plan, u.billing_customer_id, u.billing_subscription_id, u.slack_webhook, u.team_owner, u.policy
    FROM tokens t JOIN users u ON u.id = t.user_id WHERE t.hash = $1 AND t.kind = $2 AND t.expires_at > now()`,
   [hash(t), kind]))[0];
 // Deletes the user behind an unexpired token of this kind; tokens and watches go with it (ON DELETE CASCADE).
@@ -352,5 +353,5 @@ const handler = (fn) => async (req, res) => {
   }
 };
 
-module.exports = { deps, teamAllowed, cleanPolicy, policyViolations, POLICY_KEYS, TEAM_SEATS, SLACK_HOOK, slackPost: (...a) => deps.slackPost(...a), EFFECTIVE_PLAN, billingEnabled, planLimit, limitError, paddle: (...a) => deps.paddle(...a), unsubLink, issueToken, tokenUser, deleteByToken, sql, sendMail, ensureSchema, newToken, hash, limited, clientIp, readJson, cleanEmail, cleanSlugs, addWatches,
+module.exports = { deps, teamAllowed, cleanPolicy, policyViolations, POLICY_KEYS, TEAM_SEATS, SLACK_HOOK, slackPost: (...a) => deps.slackPost(...a), EFFECTIVE_PLAN, billingEnabled, planLimit, limitError, billing: (...a) => deps.billing(...a), unsubLink, issueToken, tokenUser, deleteByToken, sql, sendMail, ensureSchema, newToken, hash, limited, clientIp, readJson, cleanEmail, cleanSlugs, addWatches,
   send, htmlPage, handler, HttpError, SITE, TOKEN, MAX_SLUGS, _resetSchema: () => { schema = null; } };

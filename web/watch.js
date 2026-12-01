@@ -222,7 +222,7 @@
     if (await manage("slack", undefined, { url: "" })) msg("Slack disconnected.");
   });
 
-  // Paid plans: shown only when the server says billing is on. The target URL comes from our API (a Paddle page).
+  // Paid plans: shown only when the server says billing is on. The target URL comes from our API (a Dodo Payments page).
   function renderBilling(d) {
     const box = $("w-bill");
     box.replaceChildren();
