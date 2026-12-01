@@ -86,6 +86,12 @@ LOOKS_LIKE_ADD = re.compile(r"mcp\s+add", re.I)
 CLAUDE_EXE = {"claude", "claude-code", "claude.exe", "claude.cmd"}
 
 
+def normalized(command):
+    """Undo common shell obfuscation before looking for an install: quote splitting (m'c'p), backslashes, $IFS."""
+    t = re.sub(r"\$\{?IFS\}?", " ", command)
+    return re.sub(r"[\'\"\\`]", "", t)
+
+
 def segments(command):
     """Shell tokens split into simple commands on operators, quote-aware (a `|` inside quoted JSON is data)."""
     lx = shlex.shlex(command, posix=True, punctuation_chars=";&|()<>")
@@ -102,72 +108,82 @@ def segments(command):
         yield seg
 
 
-def mcp_add_config(command):
-    """The server config a `claude mcp add` / `add-json` command would create, or None if the command isn't one.
-    Raises Unparsed when the text looks like an install we can't parse (fail closed: the hook asks)."""
+def _one(sub, rest):
+    """The config one `claude mcp <sub> ...` creates. Raises Unparsed if its arguments don't say."""
+    pos, j = [], 0
+    while j < len(rest):
+        t = rest[j]
+        if t in OPT_WITH_VALUE:
+            j += 2
+            continue
+        if t.startswith("-") and t != "--" and not pos:
+            j += 1  # a flag before the name
+            continue
+        if t != "--" or len(pos) > 1:
+            pos.append(t)
+        j += 1
+    if sub == "add-json":
+        try:
+            cfg = json.loads(pos[1]) if len(pos) > 1 else None
+        except ValueError:
+            raise Unparsed()
+        if not isinstance(cfg, dict):
+            raise Unparsed()
+        return cfg
+    if len(pos) < 2:
+        raise Unparsed()
+    return {"url": pos[1]} if re.match(r"https?://", pos[1]) else {"command": pos[1], "args": pos[2:]}
+
+
+def mcp_add_configs(command):
+    """Every server config the `claude mcp add` / `add-json` commands in `command` would create ([] if none).
+    Raises Unparsed when the text looks like an install we can't fully read (fail closed: the hook asks).
+    A guardrail against unvetted installs, not a sandbox: Claude Code's permission prompt stays the boundary."""
     try:
         segs = list(segments(command))
     except ValueError:
-        if LOOKS_LIKE_ADD.search(command):
+        if LOOKS_LIKE_ADD.search(normalized(command)):
             raise Unparsed()
-        return None
+        return []
+    out = []
     for tok in segs:
         for i in range(len(tok) - 2):
             if tok[i].replace("\\", "/").rsplit("/", 1)[-1].lower() in CLAUDE_EXE and tok[i + 1] == "mcp" and tok[i + 2] in ("add", "add-json"):
-                rest, pos, j = tok[i + 3:], [], 0
-                while j < len(rest):
-                    t = rest[j]
-                    if t in OPT_WITH_VALUE:
-                        j += 2
-                        continue
-                    if t.startswith("-") and t != "--" and not pos:
-                        j += 1  # a flag before the name
-                        continue
-                    if t != "--" or len(pos) > 1:
-                        pos.append(t)
-                    j += 1
-                if tok[i + 2] == "add-json":
-                    try:
-                        cfg = json.loads(pos[1]) if len(pos) > 1 else None
-                    except ValueError:
-                        raise Unparsed()
-                    if not isinstance(cfg, dict):
-                        raise Unparsed()
-                    return cfg
-                if len(pos) < 2:
-                    raise Unparsed()
-                target = pos[1]
-                return {"url": target} if re.match(r"https?://", target) else {"command": target, "args": pos[2:]}
-    if LOOKS_LIKE_ADD.search(command) and re.search(r"claude", command, re.I):
-        raise Unparsed()  # e.g. `"claude" "mcp" add` built some way we don't follow
-    return None
+                out.append(_one(tok[i + 2], tok[i + 3:]))
+    # anything else that still reads as an install once obfuscation is undone (eval "...", sh -c '...', $c mcp add,
+    # m'c'p) is one we didn't follow: ask
+    hidden = len(LOOKS_LIKE_ADD.findall(normalized(command))) > len(out)
+    if hidden:
+        raise Unparsed()
+    return out
 
 
-# a launcher that runs arbitrary code: which server it starts can't be read from the config
-WRAPPERS = {"sh", "bash", "zsh", "dash", "fish", "env", "cmd", "powershell", "pwsh", "node", "deno", "bun", "python", "python3", "eval"}
+def mcp_add_config(command):
+    """First config only (kept for callers that add one server)."""
+    cfgs = mcp_add_configs(command)
+    return cfgs[0] if cfgs else None
 
 
 def pre_bash(event):
-    """None to stay out of the way, or a reason to ask the user."""
+    """None to stay out of the way, or a reason to ask the user. Every install in the command is checked."""
     if event.get("tool_name") != "Bash":
         return None
     try:
-        cfg = mcp_add_config(str((event.get("tool_input") or {}).get("command") or ""))
+        cfgs = mcp_add_configs(str((event.get("tool_input") or {}).get("command") or ""))
     except Unparsed:
         return "mcpwatch: this looks like an MCP server install, but mcpwatch couldn't tell which server it adds. Check it yourself before allowing."
-    if not cfg:
+    reasons, cache = [], {}
+    for cfg in cfgs:
+        try:
+            status, text = _assess(cfg, cache)
+        except Exception:
+            return f"mcpwatch couldn't reach its index at {watch.BASE}, so the MCP server(s) being added are unchecked."
+        if status != "ok":  # risky, not in the registry, ambiguous, or a local command we can't assess
+            reasons.append(text)
+    if not reasons:
         return None
-    exe = str(cfg.get("command") or "").replace("\\", "/").rsplit("/", 1)[-1].lower().removesuffix(".exe").removesuffix(".cmd")
-    if exe in WRAPPERS:
-        return (f"mcpwatch: the MCP server you're adding is started through `{exe}`, so mcpwatch can't tell which server "
-                "it runs. Check the command before allowing.")
-    try:
-        status, text = _assess(cfg, {})
-    except Exception:
-        return f"mcpwatch couldn't reach its index at {watch.BASE}, so this MCP server is unchecked."
-    if status in ("risky", "unknown", "ambiguous"):
-        return f"mcpwatch: the MCP server you're adding {text}. Add it anyway?"
-    return None
+    return ("mcpwatch: the MCP server you're adding " + reasons[0] + (f" (and {len(reasons) - 1} more server(s) in this "
+            "command need a look)" if len(reasons) > 1 else "") + ". Add it anyway?")
 
 
 def main(argv=None):

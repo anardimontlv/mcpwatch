@@ -4,7 +4,7 @@ Checks MCP servers against the public [mcpwatch index](https://www.mcpwatch.io) 
 official MCP registry) at the two moments that matter:
 
 - **Before you install one.** When Claude runs `claude mcp add ...` (or `add-json`), the plugin looks the server up and
-  asks you first if it's graded C or worse, has a critical finding, or isn't in the public registry at all.
+  asks you first if it is graded C or worse, has a critical finding, is not in the public registry, or is a local command mcpwatch cannot assess. Every server in the command is checked.
 - **When a session starts.** If a server already configured for this project (`.mcp.json`, `~/.claude.json`) is graded
   C or worse, or its config has a plaintext secret or a plain-HTTP endpoint, Claude is told so it can mention it.
   Nothing is said when everything looks fine.

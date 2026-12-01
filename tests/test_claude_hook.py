@@ -44,7 +44,7 @@ class Hooks(unittest.TestCase):
         self.assertIn("/s/risky-0a1b2c3d", out["hookSpecificOutput"]["permissionDecisionReason"])
         self.assertIn("not in the public MCP registry", run("pre-bash", ev("claude mcp add x -- npx unheard-of"))["hookSpecificOutput"]["permissionDecisionReason"])
         self.assertIsNone(run("pre-bash", ev("claude mcp add x -- npx -y good-server")))
-        self.assertIsNone(run("pre-bash", ev("claude mcp add x -- ./local-binary")), "local commands have no assessment: stay quiet")
+        self.assertIn("local command", run("pre-bash", ev("claude mcp add x -- ./local-binary"))["hookSpecificOutput"]["permissionDecisionReason"])
         self.assertIsNone(run("pre-bash", ev("ls -la")))
         self.assertIsNone(run("pre-bash", {"tool_name": "Edit", "tool_input": {}}))
 
@@ -63,6 +63,15 @@ class Hooks(unittest.TestCase):
         self.assertEqual(decision("/usr/local/bin/claude mcp add x -- npx -y bad-server"), "ask")
         self.assertIsNone(decision("claude mcp add x -- npx -y good-server"))
         self.assertIsNone(decision("git status && npm test"))
+        # every install is checked, not just the first
+        self.assertEqual(decision("claude mcp add a -- npx -y good-server && claude mcp add b -- npx -y bad-server"), "ask")
+        self.assertIsNone(decision("claude mcp add a -- npx -y good-server; claude mcp add b -- npx good-server"))
+        self.assertEqual(len(H.mcp_add_configs("claude mcp add a -- npx good-server | claude mcp add-json b '{}'")), 2)
+        # obfuscated forms we can't follow are asked about, not passed
+        self.assertEqual(decision("claude m'c'p add x -- npx -y bad-server"), "ask")
+        self.assertEqual(decision("claude mcp${IFS}add x -- npx -y bad-server"), "ask")
+        self.assertEqual(decision('c=claude; $c mcp add x -- npx -y bad-server'), "ask")
+        self.assertEqual(decision("claude mcp add a -- npx good-server && sh -c 'claude mcp add b -- npx bad-server'"), "ask")
 
     def test_pre_bash_asks_when_index_unreachable(self, m):
         m.side_effect = OSError("down")

@@ -4,7 +4,11 @@
       {
         "matcher": "startup",
         "hooks": [
-          { "type": "command", "command": "uvx --quiet --from 'mcpwatch-io==0.3.3' mcpwatch-hook session", "timeout": 90 }
+          {
+            "type": "command",
+            "command": "uvx --quiet --from 'mcpwatch-io==0.3.4' mcpwatch-hook session",
+            "timeout": 90
+          }
         ]
       }
     ],
@@ -14,7 +18,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "in=$(cat); case \"$in\" in *[Mm][Cc][Pp]*[Aa][Dd][Dd]*) printf '%s' \"$in\" | uvx --quiet --from 'mcpwatch-io==0.3.3' mcpwatch-hook pre-bash ;; esac; exit 0",
+            "command": "uvx --quiet --from 'mcpwatch-io==0.3.4' mcpwatch-hook pre-bash",
             "timeout": 60
           }
         ]

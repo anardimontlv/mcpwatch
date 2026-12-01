@@ -3,6 +3,9 @@
 One short paragraph per release, headed `## <version> (<YYYY-MM-DD>)`. The release workflow posts it to Bluesky and
 Mastodon, and the weekly dev.to article lists the releases of that week.
 
+## 0.3.4 (2026-12-01)
+The plugin's install check now looks at every server a command adds, sees through common shell obfuscation, and asks about local commands it can't assess.
+
 ## 0.3.3 (2026-12-01)
 The Claude Code plugin's install check is harder to slip past: it reads quoted commands properly, asks when it can't tell what an install adds, and asks about servers started through a shell or other wrapper.
 
