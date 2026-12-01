@@ -87,6 +87,7 @@ jobs:
         env:
           DATABASE_URL: "${{ secrets.DATABASE_URL }}"
           DODO_API_KEY: "${{ secrets.DODO_API_KEY }}"
+          DODO_WEBHOOK_SECRET: "${{ secrets.DODO_WEBHOOK_SECRET }}"  # checks the signed user id in metadata
           DODO_ENV: "${{ vars.DODO_ENV }}"
           DODO_PRODUCT_PRO: "${{ vars.DODO_PRODUCT_PRO }}"
           DODO_PRODUCT_TEAM: "${{ vars.DODO_PRODUCT_TEAM }}"

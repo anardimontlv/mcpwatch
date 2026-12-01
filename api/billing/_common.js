@@ -1,4 +1,5 @@
 // Shared by /api/billing/*: everything here is unreachable unless BILLING_ENABLED is set.
+const crypto = require("crypto");
 const L = require("../_lib");
 
 const PLAN_PRODUCT = (plan) => ({ pro: process.env.DODO_PRODUCT_PRO, team: process.env.DODO_PRODUCT_TEAM }[plan]);
@@ -17,6 +18,17 @@ function planOfProduct(id) {
 const STATUS = { active: "active", on_hold: "past_due", past_due: "past_due", paused: "paused",
   cancelled: "canceled", expired: "canceled", failed: "canceled" };
 
+// metadata.user_id is not proof of anything on its own: Dodo payment links accept metadata from the URL. Our checkout
+// adds user_sig = HMAC(DODO_WEBHOOK_SECRET, user id), and only a matching pair binds. Same in mcpwatch/billing_sync.py.
+const userSig = (uid) => crypto.createHmac("sha256", process.env.DODO_WEBHOOK_SECRET || "").update(`mcpwatch-checkout:${uid}`)
+  .digest("hex").slice(0, 32);
+const signedUid = (md) => {
+  const uid = md && md.user_id, sig = md && md.user_sig;
+  if (!process.env.DODO_WEBHOOK_SECRET || typeof uid !== "string" || !/^\d{1,18}$/.test(uid) || typeof sig !== "string") return null;
+  const want = Buffer.from(userSig(uid));
+  return sig.length === want.length && crypto.timingSafeEqual(Buffer.from(sig), want) ? uid : null;
+};
+
 // POST bodies for checkout/portal: billing on, valid manage token. Disabled looks like a missing route.
 async function billingUser(req) {
   if (!L.billingEnabled()) throw new L.HttpError(404, "not found");
@@ -29,4 +41,4 @@ async function billingUser(req) {
   return { body, user };
 }
 
-module.exports = { PLAN_PRODUCT, planOfProduct, STATUS, billingUser };
+module.exports = { PLAN_PRODUCT, planOfProduct, STATUS, billingUser, userSig, signedUid };

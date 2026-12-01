@@ -8,7 +8,7 @@
 // Never logs the body or the signature.
 const crypto = require("crypto");
 const L = require("../_lib");
-const { planOfProduct, STATUS } = require("./_common");
+const { planOfProduct, STATUS, signedUid } = require("./_common");
 
 const MAX_RAW = 512 * 1024;
 const SKEW_S = 300;
@@ -38,11 +38,12 @@ function verify(raw, headers, secret, nowMs = Date.now()) {
   }, false);
 }
 
-// Which of our users an event is for: metadata.user_id (set by our checkout), then ids we already stored, then the
-// customer's email only if exactly one confirmed user has it.
+// Which of our users an event is for: metadata signed by our checkout, then ids we already stored, then the customer's
+// email only for a confirmed user with no subscription on file (checkout emails are unverified: a stranger may gift a
+// plan to a free user, never replace a paying user's subscription).
 async function bindUser(d) {
-  const uid = d.metadata && d.metadata.user_id;
-  if (typeof uid === "string" && /^\d{1,18}$/.test(uid)) {
+  const uid = signedUid(d.metadata);
+  if (uid) {
     const rows = await L.sql(`SELECT id FROM users WHERE id = $1 AND confirmed`, [uid]);
     if (rows.length) return rows[0].id;
   }
@@ -52,7 +53,7 @@ async function bindUser(d) {
   if (rows.length === 1) return rows[0].id;
   const email = d.customer && typeof d.customer.email === "string" ? d.customer.email.trim().toLowerCase() : "";
   if (!email) return null;
-  const byEmail = await L.sql(`SELECT id FROM users WHERE email = $1 AND confirmed`, [email]);
+  const byEmail = await L.sql(`SELECT id FROM users WHERE email = $1 AND confirmed AND billing_subscription_id IS NULL`, [email]);
   return byEmail.length === 1 ? byEmail[0].id : null;
 }
 

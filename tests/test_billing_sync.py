@@ -4,12 +4,20 @@ from contextlib import redirect_stdout
 from unittest import mock
 from mcpwatch import billing_sync
 
+SECRET = "whsec_test"
+os.environ["DODO_WEBHOOK_SECRET"] = SECRET  # signed_uid reads it
+
 PRODUCTS = {"pro": "pdt_pro", "team": "pdt_team"}
 
 
 def sub(sid, status="active", product="pdt_pro", uid=None):
     return {"subscription_id": sid, "status": status, "product_id": product, "customer": {"customer_id": "cus_" + sid},
-            "metadata": {"user_id": uid} if uid else {}}
+            "metadata": {"user_id": uid, "user_sig": sig(uid)} if uid else {}}
+
+
+def sig(uid):
+    import hashlib, hmac
+    return hmac.new(SECRET.encode(), f"mcpwatch-checkout:{uid}".encode(), hashlib.sha256).hexdigest()[:32]
 
 
 class FakeDB:
@@ -76,7 +84,8 @@ class Reconcile(unittest.TestCase):
     def test_dry_run_and_unknown_users_change_nothing(self):
         db = FakeDB([{"id": "1", "plan": "free", "plan_status": None, "billing_subscription_id": "sub_a"},
                      {"id": "9", "plan": "free", "confirmed": False}])
-        pages = [[sub("sub_a"), sub("sub_z", uid="9"), sub("sub_y", uid="77")]]
+        forged = dict(sub("sub_w", uid="1"), metadata={"user_id": "1"})  # unsigned (e.g. payment-link URL metadata)
+        pages = [[sub("sub_a"), sub("sub_z", uid="9"), sub("sub_y", uid="77"), forged]]
         n, _ = self.run_sync(db, FakeDodo(pages), dry_run=True)
         self.assertEqual((n, db.updates), (1, []))
 

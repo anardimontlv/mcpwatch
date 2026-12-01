@@ -159,7 +159,7 @@ function fakeSql(q, p) {
     return [{ id: u.id }];
   }
   if (q.includes("SELECT id FROM users WHERE email = $1 AND confirmed")) {
-    const u = user((x) => x.email === p[0] && x.confirmed);
+    const u = user((x) => x.email === p[0] && x.confirmed && !(q.includes("billing_subscription_id IS NULL") && x.billing_subscription_id));
     return u ? [{ id: u.id }] : [];
   }
   if (q.includes("SET confirmed = true")) {
@@ -715,6 +715,7 @@ const subEvent = (type, data, minutes = 0) => ({
     status: "active", product_id: "pdt_pro", metadata: {}, ...data },
 });
 const userRow = (email) => db.users.find((u) => u.email === email);
+const signedMd = (uid) => ({ user_id: uid, user_sig: require(path.join(__dirname, "..", "api", "billing", "_common")).userSig(uid) });
 const listOf = async (token) => (await call(manage, { body: { token, action: "list" } })).json;
 
 test("billing off: billing routes look missing, limits stay at 200, list says billing is off", async () => {
@@ -732,7 +733,7 @@ test("billing off: billing routes look missing, limits stay at 200, list says bi
 test("webhook signature: valid, wrong secret, tampered body, wrong id, stale, future, missing; replay is deduped", async () => {
   billingOn();
   const tok = await signUp("sig@example.com", [KNOWN[0]]);
-  const ev = subEvent("subscription.active", { metadata: { user_id: userRow("sig@example.com").id } });
+  const ev = subEvent("subscription.active", { metadata: signedMd(userRow("sig@example.com").id) });
   const raw = JSON.stringify(ev);
   const now = Math.floor(Date.now() / 1000);
   const wrong = "whsec_" + Buffer.from("another-key").toString("base64");
@@ -747,7 +748,7 @@ test("webhook signature: valid, wrong secret, tampered body, wrong id, stale, fu
   assert.deepEqual([ok.status, ok.json.result], [200, "applied"]);
   assert.equal((await listOf(tok)).plan, "pro");
   // rotation overlap: any matching v1 signature passes
-  const ev2 = subEvent("subscription.updated", { metadata: { user_id: userRow("sig@example.com").id } }, 1);
+  const ev2 = subEvent("subscription.updated", { metadata: signedMd(userRow("sig@example.com").id) }, 1);
   const raw2 = JSON.stringify(ev2);
   assert.equal((await hook(ev2, { raw: raw2, id: "m3", sig: sign(raw2, { id: "m3", secret: wrong }) + " " + sign(raw2, { id: "m3" }) })).status, 200);
   // replay of a processed message id: 200, nothing applied again
@@ -766,7 +767,7 @@ test("event -> plan: team product, cancel at period end, pause, on_hold 7-day gr
   billingOn();
   const tok = await signUp("plan@example.com", []);
   const uid = userRow("plan@example.com").id;
-  const md = { metadata: { user_id: uid } };
+  const md = { metadata: signedMd(uid) };
   await hook(subEvent("subscription.active", { ...md, product_id: "pdt_team" }, 1));
   assert.equal((await listOf(tok)).plan, "team");
   assert.equal((await listOf(tok)).limit, 200);
@@ -806,9 +807,9 @@ test("binding: metadata first, then stored ids, then a unique confirmed email; o
   billingOn();
   await signUp("bind@example.com", []);
   await call(subscribe, { body: { email: "unconfirmed@example.com" } });
-  // metadata pointing at an unconfirmed user does not bind; its email belongs to no confirmed user either
+  // signed metadata pointing at an unconfirmed user does not bind; its email belongs to no confirmed user either
   let r = await hook(subEvent("subscription.active", { subscription_id: "sub_9", customer: { customer_id: "cus_9", email: "unconfirmed@example.com" },
-    metadata: { user_id: userRow("unconfirmed@example.com").id } }));
+    metadata: signedMd(userRow("unconfirmed@example.com").id) }));
   assert.equal(r.json.result, "unbound");
   assert.equal(userRow("unconfirmed@example.com").plan, "free");
   // no metadata: falls back to the customer's email in the payload, which matches exactly one confirmed user
@@ -825,6 +826,18 @@ test("binding: metadata first, then stored ids, then a unique confirmed email; o
     metadata: { user_id: "1 OR 1=1" } }));
   assert.equal(r.json.result, "unbound");
   assert.ok(!errors.some((e) => e.includes("@")), "unbound events log no address");
+  // forged: an unsigned or wrongly signed user_id (e.g. a payment link's URL metadata) never binds
+  await signUp("forged@example.com", []);
+  const fid = userRow("forged@example.com").id;
+  r = await hook(subEvent("subscription.active", { subscription_id: "sub_f", customer: { customer_id: "cus_f", email: "x@example.com" }, metadata: { user_id: fid } }));
+  assert.equal(r.json.result, "unbound");
+  r = await hook(subEvent("subscription.active", { subscription_id: "sub_f", customer: { customer_id: "cus_f", email: "x@example.com" },
+    metadata: { user_id: fid, user_sig: signedMd(userRow("bind@example.com").id).user_sig } }));
+  assert.equal(r.json.result, "unbound", "a signature for another user does not transfer");
+  // a stranger's checkout with a paying user's email can't replace that user's subscription
+  r = await hook(subEvent("subscription.active", { subscription_id: "sub_s", customer: { customer_id: "cus_s", email: "bind@example.com" } }, 2));
+  assert.equal(r.json.result, "unbound");
+  assert.equal(userRow("bind@example.com").billing_subscription_id, "sub_5");
   assert.equal(dodoCalls.length, 0, "webhooks never call the billing API");
 });
 
@@ -841,16 +854,16 @@ test("checkout and portal need billing on and a valid manage token; checkout bin
   assert.deepEqual([r.status, r.json.url], [200, "https://checkout.example.com/session/cks_1"]);
   const uid = userRow("buy@example.com").id;
   assert.deepEqual(dodoCalls.at(-1)[2], { product_cart: [{ product_id: "pdt_pro", quantity: 1 }], customer: { email: "buy@example.com", name: "buy" },
-    metadata: { user_id: uid }, return_url: "https://www.mcpwatch.io/watch?billing=done" });
+    metadata: signedMd(uid), return_url: "https://www.mcpwatch.io/watch?billing=done" });
   assert.ok(!JSON.stringify(dodoCalls).includes(tok), "the manage token never goes to the provider");
   // once paid: checkout refuses, portal opens for the stored customer
-  await hook(subEvent("subscription.active", { metadata: { user_id: uid } }));
+  await hook(subEvent("subscription.active", { metadata: signedMd(uid) }));
   assert.equal((await call(checkout, { body: { token: tok, plan: "team" } })).status, 409);
   r = await call(portal, { body: { token: tok } });
   assert.deepEqual([r.status, r.json.url], [200, "https://portal.example.com/s1"]);
   assert.deepEqual(dodoCalls.at(-1), ["POST", "/customers/cus_1/customer-portal/session?return_url=https%3A%2F%2Fwww.mcpwatch.io%2Fwatch", undefined]);
   // after a cancel, upgrading again reuses the Dodo customer
-  await hook(subEvent("subscription.cancelled", { metadata: { user_id: uid }, status: "cancelled" }, 1));
+  await hook(subEvent("subscription.cancelled", { metadata: signedMd(uid), status: "cancelled" }, 1));
   await call(checkout, { body: { token: tok, plan: "team" } });
   assert.deepEqual(dodoCalls.at(-1)[2].customer, { customer_id: "cus_1" });
   const l = await listOf(tok);
@@ -870,12 +883,12 @@ test("watch limits per plan with billing on: free 3 (402), pro 50, team 200; sub
   assert.equal(r.status, 402);
   process.env.FREE_WATCH_LIMIT = "4";
   assert.equal((await call(manage, { body: { token: tok, action: "add", slugs: [KNOWN[3]] } })).json.slugs.length, 4);
-  await hook(subEvent("subscription.active", { metadata: { user_id: userRow("lim@example.com").id } }));
+  await hook(subEvent("subscription.active", { metadata: signedMd(userRow("lim@example.com").id) }));
   r = await call(manage, { body: { token: tok, action: "add", slugs: [KNOWN[4]] } });
   assert.deepEqual([r.status, r.json.limit, r.json.plan], [200, 50, "pro"]);
   process.env.PRO_WATCH_LIMIT = "5";
   assert.equal((await listOf(tok)).limit, 5);
   process.env.TEAM_WATCH_LIMIT = "999";
-  await hook(subEvent("subscription.plan_changed", { product_id: "pdt_team", metadata: { user_id: userRow("lim@example.com").id } }, 1));
+  await hook(subEvent("subscription.plan_changed", { product_id: "pdt_team", metadata: signedMd(userRow("lim@example.com").id) }, 1));
   assert.equal((await listOf(tok)).limit, 200, "never above the global cap");
 });

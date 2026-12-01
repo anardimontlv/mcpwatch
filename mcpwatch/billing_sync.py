@@ -12,7 +12,7 @@ Dodo Payments API (checked 2026-12-01, docs.dodopayments.com/api-reference):
   GET /subscriptions/{subscription_id} -> the subscription
   subscription {subscription_id, status, product_id, customer: {customer_id}, metadata}
 """
-import argparse, json, os, re, sys, urllib.parse, urllib.request
+import argparse, hashlib, hmac, json, os, re, sys, urllib.parse, urllib.request
 
 from mcpwatch.digest import neon_query
 
@@ -22,6 +22,15 @@ PAGE = 100
 STATUS = {"active": "active", "on_hold": "past_due", "past_due": "past_due", "paused": "paused",
           "cancelled": "canceled", "expired": "canceled", "failed": "canceled"}
 LIVE = ("active", "past_due", "paused")  # ours
+
+
+def signed_uid(md):
+    """metadata.user_id only when our checkout's user_sig matches (same as signedUid in api/billing/_common.js)."""
+    secret, uid, sig = os.environ.get("DODO_WEBHOOK_SECRET", ""), str((md or {}).get("user_id") or ""), (md or {}).get("user_sig")
+    if not secret or not re.fullmatch(r"\d{1,18}", uid) or not isinstance(sig, str):
+        return None
+    want = hmac.new(secret.encode(), f"mcpwatch-checkout:{uid}".encode(), hashlib.sha256).hexdigest()[:32]
+    return uid if hmac.compare_digest(sig, want) else None
 
 
 def dodo_get(path):
@@ -60,8 +69,8 @@ def reconcile(query, get, products, dry_run=False):
         if not plan or status not in LIVE or not sid:
             continue  # not one of our products, or not live (dead ones are checked one by one below)
         u = by_sub.get(sid)
-        uid = str(((s.get("metadata") or {}).get("user_id")) or "")
-        if not u and re.fullmatch(r"\d{1,18}", uid):
+        uid = signed_uid(s.get("metadata"))
+        if not u and uid:
             u = by_id.get(uid) or {"id": uid}  # paid but never recorded (webhook missed): bind by our own metadata
             if not by_id.get(uid) and not query("SELECT id FROM users WHERE id = $1 AND confirmed", [uid]):
                 continue
