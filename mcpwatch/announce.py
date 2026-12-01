@@ -150,14 +150,20 @@ def weekly_article(stats, changes, changelog=os.path.join(os.path.dirname(os.pat
     week = changes[:7]
     if not week:
         return None
-    total = sum(len(d.get("items", [])) for d in week)
-    reasons = {}
+    # distinct servers and publishers (namespace before "/"), not server-days: one publisher rolling a change out to
+    # 1,800 servers, or a server that changes every day, must not read as thousands of events
+    pub = lambda it: str(it.get("name") or it.get("slug") or "").split("/")[0]
+    servers = {it.get("slug") for d in week for it in d.get("items", [])}
+    publishers = {pub(it) for d in week for it in d.get("items", [])}
+    srv, pubs = {}, {}
     for d in week:
         for it in d.get("items", []):
             for w in it.get("notable") or []:
                 k = w.split(" (")[0]
-                reasons[k] = reasons.get(k, 0) + 1
-    rows = "\n".join(f"| {label} | {reasons.get(key, 0):,} |" for key, label in LABELS)
+                srv.setdefault(k, set()).add(it.get("slug"))
+                pubs.setdefault(k, set()).add(pub(it))
+    reasons = {k: len(v) for k, v in pubs.items()}
+    rows = "\n".join(f"| {label} | {len(pubs.get(key, ())):,} | {len(srv.get(key, ())):,} |" for key, label in LABELS)
     first, last = week[-1].get("date"), week[0].get("date")
     shipped = [(v, t) for v, d, t in changelog_releases(changelog) if d and first and last and first <= d <= last]
     shipped_md = ("## What shipped in mcpwatch this week\n\n" + "".join(f"- **{v}**: {t}\n" for v, t in shipped)
@@ -171,10 +177,10 @@ mcpwatch checks every server in the official MCP registry daily ({stats.get('ser
 
 ## This week
 
-- **{total:,}** server-days with tool changes across {len(week)} daily scans.
+- **{len(servers):,}** servers from **{len(publishers):,}** publishers changed their tools across {len(week)} daily scans.
 
-| Notable change | Count |
-|---|---|
+| Notable change | Publishers | Servers |
+|---|---|---|
 {rows}
 
 {meaning}Most changes are routine (reworded descriptions, new features). Notable ones are changes that affect what your agent can do or who can call a server. Server-level details, with a dispute link for maintainers, are on [the radar]({SITE}/changes).
