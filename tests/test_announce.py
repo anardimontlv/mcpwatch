@@ -1,4 +1,4 @@
-import io, json, os, re, tempfile, unittest
+import io, json, os, re, tempfile, unittest, urllib.error
 from contextlib import redirect_stdout
 from unittest import mock
 from mcpwatch import announce as a
@@ -129,3 +129,13 @@ class DeleteRelease(unittest.TestCase):
         self.assertEqual(done, {"bluesky": 1, "mastodon": 1})
         self.assertIn(("DELETE", "https://m.example/api/v1/statuses/a", None), calls)
         self.assertEqual([b["rkey"] for m, u, b in calls if u.endswith("deleteRecord")], ["r1"])
+
+
+class Devto(unittest.TestCase):
+    def test_no_shared_canonical_and_readable_422(self):
+        from mcpwatch import announce
+        art = announce.weekly_article({"servers": 1, "open": 1}, [{"date": "2026-11-30", "items": []}])
+        self.assertNotIn("canonical_url", art["article"])  # one canonical for every week made dev.to refuse week 2
+        err = urllib.error.HTTPError("u", 422, "x", {}, io.BytesIO(b'{"error":"Canonical url has already been taken <x>","status":422}'))
+        with mock.patch.object(announce, "http", side_effect=err), mock.patch.dict(os.environ, {"DEVTO_API_KEY": "k"}):
+            self.assertEqual(announce.post_devto(art), "failed (HTTP 422: Canonical url has already been taken x)")

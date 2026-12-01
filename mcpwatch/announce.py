@@ -187,7 +187,7 @@ mcpwatch checks every server in the official MCP registry daily ({stats.get('ser
 *This post is generated automatically from public data. Grades are automated signals, not audits.*
 """
     return {"article": {"title": f"This week in MCP security: {last}", "body_markdown": body, "published": True,
-                        "tags": ["mcp", "security", "ai", "devops"], "canonical_url": f"{SITE}/changes"}}
+                        "tags": ["mcp", "security", "ai", "devops"]}}  # no canonical_url: dev.to refuses one already taken (422 from week 2)
 
 
 def post_devto(article):
@@ -195,7 +195,17 @@ def post_devto(article):
     if not key:
         return "skipped (no credentials)"
     # https://developers.forem.com/api/v1#tag/articles/operation/createArticle
-    http("POST", "https://dev.to/api/articles", article, {"api-key": key, "Accept": "application/vnd.forem.api-v1+json"})
+    try:
+        http("POST", "https://dev.to/api/articles", article, {"api-key": key, "Accept": "application/vnd.forem.api-v1+json"})
+    except urllib.error.HTTPError as e:
+        if e.code != 422:
+            raise
+        import re
+        try:  # a validation message only ("Canonical url has already been taken"), never the full body
+            why = re.sub(r"[^A-Za-z0-9 ,.'-]", "", str(json.loads(e.read() or b"{}").get("error", "")))[:120]
+        except ValueError:
+            why = ""
+        return f"failed (HTTP 422{': ' + why if why else ''})"
     return "posted"
 
 
