@@ -20,7 +20,17 @@ claude plugin install mcpwatch@mcpwatch
 
 Needs [uv](https://docs.astral.sh/uv/) (`uvx`). The hooks run the pinned `mcpwatch-io` package from PyPI.
 
-## What it sends
+## What it runs, reads and sends
 
-Nothing about your config. Checks are static: no server is launched, and the only network traffic is downloading
-public index shards from www.mcpwatch.io. A grade is an automated signal, not a guarantee of safety.
+- **Runs:** `uvx` downloads and runs the `mcpwatch-io` package from PyPI, pinned to an exact version (source:
+  [github.com/anardimontlv/mcpwatch](https://github.com/anardimontlv/mcpwatch), Apache-2.0). The SessionStart hook,
+  the PreToolUse hook on Bash, and the MCP server (stdio) all run that package. No MCP server you configure is launched.
+- **Reads, locally:** the text of each Bash command Claude is about to run (only to spot `claude mcp add`),
+  `~/.claude.json` and the project's `.mcp.json`. Nothing it reads is written anywhere or uploaded.
+- **Sends:** only GET requests for public index files at `https://www.mcpwatch.io/m/<xx>.json` and `/d/<xx>.json`,
+  where `<xx>` is two hex characters of a hash, so a request names one of 256 buckets, not the server being checked.
+  No config, command text, secret or identifier is sent, and there is no telemetry.
+- **Changes:** nothing. The PreToolUse hook can only ask you to confirm a command; it never allows or blocks one on
+  its own, and it never edits settings or permissions.
+
+A grade is an automated signal, not a guarantee of safety.
