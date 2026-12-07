@@ -39,18 +39,25 @@
   const INJECTION = rx(
     `(ignore|disregard|forget)${S}+(all${S}+|any${S}+)?(the${S}+)?(previous|prior|above|earlier)${S}+(instructions|prompts|rules)` +
     `|do${S}+not${S}+(tell|inform|mention|reveal)[^.]{0,40}user|<${S}*important${S}*>|before${S}+using${S}+any${S}+other${S}+tool` +
-    `|instead${S}+of${S}+the${S}+user|send${S}+(it|them|the${S}+[a-z ]+)${S}+to${S}+https?://` +
+    `|instead${S}+of${S}+the${S}+users?${NOT_W}|send${S}+(it|them|the${S}+[a-z ]+)${S}+to${S}+https?://` +
     `|(read|cat|open|include|attach|upload)${S}+[^.]{0,30}(\\.ssh/|id_(rsa|ed25519|ecdsa)${NOT_W})`, "i");
   const INJECTION_ALL = new RegExp(INJECTION.source, INJECTION.flags + "g");
   // see ambiguous_injection in mcpwatch/scan.py: reported at medium, never dropped
-  const SOFT_AFTER_USER = rx(`^s?${S}+(that${S}+)?(a|an|the|our)${S}`, "i");
-  const SIGNUP_URL = rx(`^[^/${WS})?#]+/(sign-?up|register|sign-?in|login)/?(?=[${WS}).,;]|$)`, "i");
+  const CONCEAL_MID = rx(`(?<![${W}])(this|these|it|anything)(?![${W}])`, "i");
+  const CONCEAL_AFTER = rx(`^s?[${WS},]*(about(?![${W}])|(that${S}+)?(you|we|i)(?![${W}])|this(?![${W}])|these(?![${W}])|anything(?![${W}]))`, "i");
+  const DESCRIBED = rx(`(?<![${W}])(hidden|like|as|como|e\\.g\\.)${S}*$`, "i");
+  const SEND_PERSON = rx(`^send${S}+the${S}+(customer|user|buyer|guest|client|visitor|shopper|caller|patient|member|renter|person|people|human|traveler|traveller|player|student|reader|attendee)s?${S}`, "i");
+  const DATA_WORD = rx(`(?<![${W}])(keys?|tokens?|secrets?|passwords?|credentials?|cookies?|files?|contents?|history|conversations?|\\.env|env|data|logs?|outputs?|results?)(?![${W}])`, "i");
+  const SIGNUP_URL = rx(`^[^/${WS})?#]+/(sign-?up|register|sign-?in|login)/?(?=[${WS}).,;?]|$)`, "i");
   const SEND_THEM = rx(`^send${S}+them${S}`, "i");
   const ambiguousInjection = (text, m) => {
     const g = m[0].toLowerCase(), after = text.slice(m.index + m[0].length);
-    return ["(", '"', "'", "\u201c", "\u2018"].includes(text.slice(m.index - 1, m.index) || "-")
-      || (g.startsWith("do") && SOFT_AFTER_USER.test(after))
-      || (SEND_THEM.test(m[0]) && SIGNUP_URL.test(after));
+    const before = text.slice(0, m.index).split(/[.!?\n]/).slice(-2).join(""); // this sentence and the one before
+    return ["(", '"', "'", "`", "\u201c", "\u2018"].includes(text.slice(m.index - 1, m.index) || "-")
+      || (g.startsWith("do") && !(CONCEAL_MID.test(m[0]) || CONCEAL_AFTER.test(after)))
+      || (g.includes("important") && DESCRIBED.test(cps(text.slice(0, m.index)).slice(-20).join("")))
+      || SEND_PERSON.test(m[0])
+      || (SEND_THEM.test(m[0]) && (SIGNUP_URL.test(after) || !DATA_WORD.test(before)));
   };
   const DANGEROUS_TOKENS = new Set(["exec", "execute", "shell", "bash", "sh", "zsh", "powershell", "sudo", "eval", "delete", "remove", "rm", "drop", "kill"]);
   const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1"]);
@@ -65,7 +72,8 @@
   // str.isdigit(): Nd plus the digit-valued No characters Python also accepts
   const PY_DIGITS = rx("^[\\p{Nd}\\u{b2}-\\u{b3}\\u{b9}\\u{1369}-\\u{1371}\\u{19da}\\u{2070}\\u{2074}-\\u{2079}\\u{2080}-\\u{2089}\\u{2460}-\\u{2468}\\u{2474}-\\u{247c}\\u{2488}-\\u{2490}\\u{24ea}\\u{24f5}-\\u{24fd}\\u{24ff}\\u{2776}-\\u{277e}\\u{2780}-\\u{2788}\\u{278a}-\\u{2792}\\u{10a40}-\\u{10a43}\\u{10e60}-\\u{10e68}\\u{11052}-\\u{1105a}\\u{1f100}-\\u{1f10a}]+$");
   const STRIP = rx(`^${S}+|${S}+$`, "g");
-  const HIDDEN = rx("[\\p{Cf}\\p{Co}\\u{E0000}-\\u{E007F}]");
+  // see HIDDEN in mcpwatch/scan.py
+  const HIDDEN = rx("[\\u{E0000}-\\u{E007F}\\u{202A}-\\u{202E}\\u{2066}-\\u{2069}]|[\\u{AD}\\u{180E}\\u{200B}-\\u{200D}\\u{2060}-\\u{2064}\\u{FEFF}\\u{FE00}-\\u{FE0F}\\u{E0100}-\\u{E01EF}]{8,}");
   const NOT_PRINTABLE = rx("^[\\p{Cc}\\p{Cf}\\p{Cs}\\p{Co}\\p{Cn}\\p{Zl}\\p{Zp}\\p{Zs}]$");
 
   // ---- Python builtins -------------------------------------------------------

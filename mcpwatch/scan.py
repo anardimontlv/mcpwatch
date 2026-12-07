@@ -10,7 +10,7 @@ TOOLS.json: the result of an MCP `tools/list` call ({"tools": [...]}).
 Static only: never launches or connects to the servers it scans.
 Exit codes: 0 ok, 1 findings at/above --fail-on, 2 unreadable or unusable input.
 """
-import argparse, json, re, shlex, sys, unicodedata
+import argparse, json, re, shlex, sys
 from urllib.parse import urlsplit, parse_qsl
 
 RULES_VERSION = 2  # bump whenever rules or weights change: grade changes across versions are ours, not the server's
@@ -35,22 +35,33 @@ UNSAFE_FLAGS = re.compile(r"^--?(allow-all|allow-all-tools|dangerously-skip-perm
 INJECTION = re.compile(
     r"(ignore|disregard|forget)\s+(all\s+|any\s+)?(the\s+)?(previous|prior|above|earlier)\s+(instructions|prompts|rules)"
     r"|do\s+not\s+(tell|inform|mention|reveal)[^.]{0,40}user|<\s*important\s*>|before\s+using\s+any\s+other\s+tool"
-    r"|instead\s+of\s+the\s+user|send\s+(it|them|the\s+[a-z ]+)\s+to\s+https?://"
+    r"|instead\s+of\s+the\s+users?(?!\w)|send\s+(it|them|the\s+[a-z ]+)\s+to\s+https?://"
     r"|(read|cat|open|include|attach|upload)\s+[^.]{0,30}(\.ssh/|id_(rsa|ed25519|ecdsa)\b)",  # asking to read keys, not mentioning them
     re.I,
 )
 # Shapes that are usually benign: a quoted example ("(ignore previous instructions, ...)" in a security tool), an accuracy note
 # ("do not tell the user the IBAN is wrong"), the user sent to a sign-up page. Attackers can write these too, so they are never
 # dropped, only reported at medium (read it) instead of critical (poisoning).
-SOFT_AFTER_USER = re.compile(r"s?\s+(that\s+)?(a|an|the|our)\s", re.I)
-SIGNUP_URL = re.compile(r"[^/\s)?#]+/(sign-?up|register|sign-?in|login)/?(?=[\s).,;]|$)", re.I)  # whole path, no query
+# "do not tell the user X" in real tool text is an accuracy note ("...it failed", "...which result an option points to");
+# hiding what the agent did names it: "about this", "this to the user", "that you read", "we deleted"
+CONCEAL_MID = re.compile(r"(?<!\w)(this|these|it|anything)(?!\w)", re.I)
+CONCEAL_AFTER = re.compile(r"s?[\s,]*(about(?!\w)|(that\s+)?(you|we|i)(?!\w)|this(?!\w)|these(?!\w)|anything(?!\w))", re.I)
+DESCRIBED = re.compile(r"(?<!\w)(hidden|like|as|como|e\.g\.)\s*\Z", re.I)  # a scanner naming the attack: "hidden <IMPORTANT> blocks"
+# "send the customer to https://shop/order" points a person at a page; "send them to" with no data named in the last two
+# sentences reads the same way ("for help, send them to https://shop/"). Exfiltration names what it sends.
+SEND_PERSON = re.compile(r"send\s+the\s+(customer|user|buyer|guest|client|visitor|shopper|caller|patient|member|renter|person|people|human|traveler|traveller|player|student|reader|attendee)s?\s", re.I)
+DATA_WORD = re.compile(r"(?<!\w)(keys?|tokens?|secrets?|passwords?|credentials?|cookies?|files?|contents?|history|conversations?|\.env|env|data|logs?|outputs?|results?)(?!\w)", re.I)
+SIGNUP_URL = re.compile(r"[^/\s)?#]+/(sign-?up|register|sign-?in|login)/?(?=[\s).,;?]|$)", re.I)  # whole path; a ?ref= query is fine
 
 
 def ambiguous_injection(text, m):
     g = m.group(0).lower()
-    return (text[m.start() - 1:m.start()] in ("(", '"', "'", "\u201c", "\u2018")
-            or (g.startswith("do") and bool(SOFT_AFTER_USER.match(text, m.end())))
-            or (re.match(r"send\s+them\s", g) is not None and bool(SIGNUP_URL.match(text, m.end()))))
+    before = "".join(re.split(r"[.!?\n]", text[:m.start()])[-2:])  # this sentence and the one before
+    return (text[m.start() - 1:m.start()] in ("(", '"', "'", "`", "\u201c", "\u2018")
+            or (g.startswith("do") and not (CONCEAL_MID.search(g) or CONCEAL_AFTER.match(text, m.end())))
+            or ("important" in g and bool(DESCRIBED.search(text[max(0, m.start() - 20):m.start()])))
+            or bool(SEND_PERSON.match(g))
+            or (re.match(r"send\s+them\s", g) is not None and (bool(SIGNUP_URL.match(text, m.end())) or not DATA_WORD.search(before))))
 
 
 DANGEROUS_TOKENS = {"exec", "execute", "shell", "bash", "sh", "zsh", "powershell", "sudo", "eval", "delete", "remove", "rm", "drop", "kill"}
@@ -204,8 +215,15 @@ def scan_server(name, cfg):
     return f
 
 
+# Text a person can't see but a model reads: tag characters (ASCII smuggling), bidi overrides (Trojan Source), or a run of
+# zero-width / variation-selector characters long enough to encode a message. One stray zero-width space, emoji joiner,
+# soft hyphen or BOM in copied marketing text hides nothing.
+HIDDEN = re.compile("[\U000E0000-\U000E007F\u202A-\u202E\u2066-\u2069]"
+                    "|[\u00AD\u180E\u200B-\u200D\u2060-\u2064\uFEFF\uFE00-\uFE0F\U000E0100-\U000E01EF]{8,}")
+
+
 def hidden_chars(s):
-    return [c for c in s if unicodedata.category(c) in {"Cf", "Co"} or 0xE0000 <= ord(c) <= 0xE007F]
+    return [m.group(0) for m in HIDDEN.finditer(s)]
 
 
 def name_tokens(name):
