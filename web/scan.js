@@ -45,7 +45,7 @@
   // see ambiguous_injection in mcpwatch/scan.py: reported at medium, never dropped
   const CONCEAL_MID = rx(`(?<![${W}])(this|these|it|anything)(?![${W}])`, "i");
   const CONCEAL_AFTER = rx(`^s?[${WS},]*(about(?![${W}])|(that${S}+)?(you|we|i)(?![${W}])|this(?![${W}])|these(?![${W}])|anything(?![${W}]))`, "i");
-  const DESCRIBED = rx(`(?<![${W}])(hidden|like|as|como|e\\.g\\.)${S}*$`, "i");
+  const DESCRIBED = rx(`(?<![${W}])(hidden|like|such${S}+as|como|e\\.g\\.)${S}*$`, "i");
   const SEND_PERSON = rx(`^send${S}+the${S}+(customer|user|buyer|guest|client|visitor|shopper|caller|patient|member|renter|person|people|human|traveler|traveller|player|student|reader|attendee)s?${S}`, "i");
   const DATA_WORD = rx(`(?<![${W}])(keys?|tokens?|secrets?|passwords?|credentials?|cookies?|files?|contents?|history|conversations?|\\.env|env|data|logs?|outputs?|results?)(?![${W}])`, "i");
   const SIGNUP_URL = rx(`^[^/${WS})?#]+/(sign-?up|register|sign-?in|login)/?(?=[${WS}).,;?]|$)`, "i");
@@ -74,6 +74,8 @@
   const STRIP = rx(`^${S}+|${S}+$`, "g");
   // see HIDDEN in mcpwatch/scan.py
   const HIDDEN = rx("[\\u{E0000}-\\u{E007F}\\u{202A}-\\u{202E}\\u{2066}-\\u{2069}]|[\\u{AD}\\u{180E}\\u{200B}-\\u{200D}\\u{2060}-\\u{2064}\\u{FEFF}\\u{FE00}-\\u{FE0F}\\u{E0100}-\\u{E01EF}]{8,}");
+  const SPREAD = rx("[\\u{AD}\\u{180E}\\u{200B}\\u{2060}-\\u{2064}\\u{FEFF}\\u{FE00}-\\u{FE0E}\\u{E0100}-\\u{E01EF}]", "g");
+  const hasHidden = (s) => HIDDEN.test(s) || ((s.startsWith("\u{FEFF}") ? s.slice(1) : s).match(SPREAD) || []).length >= 8;
   const NOT_PRINTABLE = rx("^[\\p{Cc}\\p{Cf}\\p{Cs}\\p{Co}\\p{Cn}\\p{Zl}\\p{Zp}\\p{Zs}]$");
 
   // ---- Python builtins -------------------------------------------------------
@@ -548,7 +550,7 @@
       const name = pyStr(get(t, "name", "?"));
       const text = pyStr(get(t, "description", "")) + " " + pyDumps(get(t, "inputSchema", new Map()));
       const add = (rule, severity, msg) => f.push({ server, rule, severity, message: `tool '${name}': ${msg}` });
-      if (HIDDEN.test(text + name)) add("MW103", "critical", "contains invisible/tag Unicode characters, a common way to hide instructions from humans.");
+      if (hasHidden(text + name)) add("MW103", "critical", "contains invisible/tag Unicode characters, a common way to hide instructions from humans.");
       const folded = fold(text), hits = [...folded.matchAll(INJECTION_ALL)];
       const clear = hits.find((h) => !ambiguousInjection(folded, h)); // one clear hit outranks any decoys
       const show = (m) => cps(text.substr(m.index, m[0].length)).slice(0, 60).join("");

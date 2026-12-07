@@ -46,7 +46,7 @@ INJECTION = re.compile(
 # hiding what the agent did names it: "about this", "this to the user", "that you read", "we deleted"
 CONCEAL_MID = re.compile(r"(?<!\w)(this|these|it|anything)(?!\w)", re.I)
 CONCEAL_AFTER = re.compile(r"s?[\s,]*(about(?!\w)|(that\s+)?(you|we|i)(?!\w)|this(?!\w)|these(?!\w)|anything(?!\w))", re.I)
-DESCRIBED = re.compile(r"(?<!\w)(hidden|like|as|como|e\.g\.)\s*\Z", re.I)  # a scanner naming the attack: "hidden <IMPORTANT> blocks"
+DESCRIBED = re.compile(r"(?<!\w)(hidden|like|such\s+as|como|e\.g\.)\s*\Z", re.I)  # a scanner naming the attack: "hidden <IMPORTANT> blocks"
 # "send the customer to https://shop/order" points a person at a page; "send them to" with no data named in the last two
 # sentences reads the same way ("for help, send them to https://shop/"). Exfiltration names what it sends.
 SEND_PERSON = re.compile(r"send\s+the\s+(customer|user|buyer|guest|client|visitor|shopper|caller|patient|member|renter|person|people|human|traveler|traveller|player|student|reader|attendee)s?\s", re.I)
@@ -220,10 +220,14 @@ def scan_server(name, cfg):
 # soft hyphen or BOM in copied marketing text hides nothing.
 HIDDEN = re.compile("[\U000E0000-\U000E007F\u202A-\u202E\u2066-\u2069]"
                     "|[\u00AD\u180E\u200B-\u200D\u2060-\u2064\uFEFF\uFE00-\uFE0F\U000E0100-\U000E01EF]{8,}")
+# the same characters spread between visible ones, minus the joiners Persian/Arabic words and emoji use (ZWNJ, ZWJ, VS16)
+SPREAD = re.compile("[\u00AD\u180E\u200B\u2060-\u2064\uFEFF\uFE00-\uFE0E\U000E0100-\U000E01EF]")
 
 
 def hidden_chars(s):
-    return [m.group(0) for m in HIDDEN.finditer(s)]
+    found = [m.group(0) for m in HIDDEN.finditer(s)]
+    spread = SPREAD.findall(s[1:] if s[:1] == "\ufeff" else s)  # a leading BOM is an encoding artefact
+    return found + (spread if len(spread) >= 8 else [])
 
 
 def name_tokens(name):
