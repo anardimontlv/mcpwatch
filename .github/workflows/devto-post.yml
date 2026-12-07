@@ -1,0 +1,42 @@
+name: dev.to post
+# One-off articles from docs/posts/<date>-*.md: the schedule publishes the file dated today (UTC), if any; dispatch
+# publishes a given file. First line "# Title" is the title. Only after today's scan has published (grades are current).
+on:
+  schedule: [{ cron: "0 14 * * *" }]  # 16:00 Israel, morning in the US
+  workflow_dispatch:
+    inputs:
+      file:
+        description: "docs/posts/<file>.md to publish now"
+        required: true
+permissions: { contents: read }
+concurrency: { group: devto-post, cancel-in-progress: false }
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with: { python-version: "3.12" }
+      - name: publish
+        env:
+          FILE: ${{ inputs.file }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          DEVTO_API_KEY: ${{ secrets.DEVTO_API_KEY }}
+        run: |
+          if [ -z "$FILE" ]; then
+            FILE=$(ls docs/posts/"$(date -u +%F)"-*.md 2>/dev/null | head -1)
+            [ -n "$FILE" ] || { echo "no post dated today"; exit 0; }
+            gh api "repos/$REPO/contents/$(date -u +%F).json?ref=history" --silent || { echo "today's scan hasn't published yet: not posting"; exit 1; }
+          fi
+          echo "$FILE" | grep -Eq '^docs/posts/[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z0-9-]+\.md$' && [ -f "$FILE" ] || { echo "not a post file: $FILE"; exit 1; }
+          python - "$FILE" <<'PY'
+          import sys
+          from mcpwatch.announce import post_devto
+          title, body = open(sys.argv[1], encoding="utf-8").read().split("\n", 1)
+          assert title.startswith("# "), "first line must be '# Title'"
+          r = post_devto({"article": {"title": title[2:].strip(), "body_markdown": body.strip(), "published": True,
+                                      "tags": ["mcp", "security", "ai", "opensource"]}})
+          print("devto:", r)
+          sys.exit(0 if r == "posted" else 1)
+          PY
