@@ -547,6 +547,7 @@ function row(it){
  const li=$('li',null,'rrow'),hd=$('div',null,'rhd'),a=$('a',it.name,'rname wrap');a.href='/s/'+it.slug;hd.append(a);
  const nb=it.notable||[],ks=[...new Set(nb.map(key))];
  nb.slice().sort((x,y)=>ORDER.indexOf(key(x))-ORDER.indexOf(key(y))).forEach(w=>{const k=key(w),b=$('span',lab(w),'badge b-'+((R[k]||[0,'md'])[1]));if(EX[k])b.title=EX[k].why;hd.append(b)});
+ if(it.same_version){const b=$('span','Same version','badge b-md');b.title='The registry still lists the version it had before this change, so pinning a version did not catch it';hd.append(b)}
  li.append(hd);
  const g={},other=[];(it.changes||[]).forEach(c=>{if(KIND[c.kind])(g[c.kind]=g[c.kind]||[]).push(c.detail);else other.push(c)});
  const parts=[];if(g.tool_added)parts.push(plural(g.tool_added.length,'tool')+' added');if(g.tool_changed)parts.push(plural(g.tool_changed.length,'tool')+' changed');if(g.tool_removed)parts.push(plural(g.tool_removed.length,'tool')+' removed');
@@ -567,7 +568,8 @@ function row(it){
  li.dataset.k=ks.join('|');li.dataset.n=String(it.name).toLowerCase();
  return li}
 function day(d){const s=$('section',null,'day'),hot=d.items.filter(i=>i.notable&&i.notable.length),rest=d.items.filter(i=>!(i.notable&&i.notable.length));
- s.append($('h2',d.date),$('p',plural(d.items.length,'server')+' changed their tools · '+hot.length+' notable','mut'));
+ const sv=hot.filter(i=>i.same_version).length;
+ s.append($('h2',d.date),$('p',plural(d.items.length,'server')+' changed their tools · '+hot.length+' notable'+(sv?' · '+sv+' of them with no new version':''),'mut'));
  if(!hot.length){s.append($('p','Nothing matched our checks for dropped auth, falling grades or suspicious tool text.','mut'))}
  else{const cnt={};hot.forEach(i=>[...new Set(i.notable.map(key))].forEach(k=>{cnt[k]=(cnt[k]||0)+1}));
   const bar=$('div',null,'rbar'),ul=$('ul',null,'feed rlist'),empty=$('p','No notable changes match.','mut sm');empty.hidden=true;
@@ -875,7 +877,9 @@ def track_changes(results, prev, today=None, old_text=None):
         if ch:
             full = {c["detail"]: r["tool_text"].get(c["detail"], "") for c in ch if c["kind"] in ("tool_changed", "tool_added")}
             why = notable_reasons(ch, full)
-            items.append({"slug": slug(r["name"]), "name": r["name"], "changes": ch, "notable": why,
+            # a notable change shipped under yesterday's registry version: invisible to anyone pinning versions
+            silent = bool(why) and "v" in old and old["v"] == r.get("version", "")[:40]
+            items.append({"slug": slug(r["name"]), "name": r["name"], "changes": ch, "notable": why, **({"same_version": True} if silent else {}),
                           "new_text": {k: v[:300] for k, v in full.items()}, **({"diff": diffs} if diffs else {})})
     items.sort(key=lambda x: (not x["notable"], -sum(c["sev"] == "high" for c in x["changes"])))
     return items

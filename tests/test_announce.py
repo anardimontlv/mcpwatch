@@ -90,6 +90,13 @@ class Release(unittest.TestCase):
 
 
 class WeeklyShipped(unittest.TestCase):
+    def test_weekly_article_counts_same_version_servers(self):
+        ch = [{"date": "2026-12-08", "items": [
+            {"slug": "a", "name": "p/a", "notable": ["endpoint stopped requiring credentials"], "same_version": True},
+            {"slug": "b", "name": "p/b", "notable": ["endpoint stopped requiring credentials"]}]}]
+        body = a.weekly_article(STATS, ch)["article"]["body_markdown"]
+        self.assertIn("| stopped requiring auth | 1 | 2 | 1 |", body)
+
     def test_weekly_article_lists_releases_of_that_week_only(self):
         from mcpwatch import announce
         with tempfile.TemporaryDirectory() as d:

@@ -108,6 +108,17 @@ class TrackTest(unittest.TestCase):
         track_changes([r2], {k: {**v, "vd": "2999-01-01"} for k, v in prev.items()})
         self.assertIsNone(r2["verified"])  # a future date is never carried forward
 
+    def test_same_version_flags_only_notable_changes_without_a_version_bump(self):
+        from mcpwatch.index import track_changes, slug
+        prev = {slug("x"): {"h": {"t": "aaa"}, "a": "auth", "g": "A", "p": {}, "v": "1.0.0"}}
+        cur = lambda v, auth: {"name": "x", "version": v, "fp": {"t": "bbb"}, "auth": auth, "grade": "A", "pk": {}, "tool_text": {"t": "x"}}
+        it = track_changes([cur("1.0.0", "open")], prev)[0]
+        self.assertTrue(it["same_version"])
+        self.assertNotIn("same_version", track_changes([cur("1.0.1", "open")], prev)[0])  # bumped
+        routine = track_changes([cur("1.0.0", "open")], {slug("x"): {**prev[slug("x")], "a": "open"}})[0]
+        self.assertEqual((routine["notable"], "same_version" in routine), ([], False))  # a routine reword is not counted
+        self.assertNotIn("same_version", track_changes([cur("1.0.0", "open")], {k: {kk: vv for kk, vv in v.items() if kk != "v"} for k, v in prev.items()})[0])  # unknown
+
     def test_text_diffs_numbers_only_and_schema(self):
         from mcpwatch.index import track_changes, tool_texts, slug
         old_t = {"h_a": "Routes to one of 7,867 tools across 2062 sources.", "h_b": "Search the catalog.",

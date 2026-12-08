@@ -125,6 +125,10 @@ Each daily run compares every server with the previous day's published record.
   is down, is not reported as "all tools removed".
 - If a server is `down` today, or has no probeable remote, yesterday's fingerprints are carried forward together
   with yesterday's **verified date** (`vd`). The date is not refreshed, so the record ages.
+- A notable change (credentials dropped, an exec/delete tool added, a grade drop, suspicious new tool text) is
+  marked `same_version` when the server's registry version is the same as in the previous day's record. Pinning
+  that version would not have caught it. A publisher who deploys first and publishes the new version later can
+  show up here for a day, so read the flag as "no new version yet", not as proof of intent.
 - Changes are written to a `history` branch, one file per day, and the last 14 days are shown on the public
   "rug-pull radar" page.
 
