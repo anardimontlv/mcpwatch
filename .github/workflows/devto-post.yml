@@ -31,14 +31,16 @@ jobs:
           fi
           echo "$FILE" | grep -Eq '^docs/posts/[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z0-9-]+\.md$' && [ -f "$FILE" ] || { echo "not a post file: $FILE"; exit 1; }
           python - "$FILE" <<'PY'
-          import json, sys, urllib.request
-          from mcpwatch.announce import post_devto
+          import os, sys
+          from mcpwatch.announce import http, post_devto
           title, body = open(sys.argv[1], encoding="utf-8").read().split("\n", 1)
           assert title.startswith("# "), "first line must be '# Title'"
-          # a manual run and the late schedule must not both publish: skip a title we already posted
-          with urllib.request.urlopen("https://dev.to/api/articles/latest?username=anardimontlv&per_page=30", timeout=30) as r:
-              if any(a.get("title") == title[2:].strip() for a in json.load(r)):
-                  print("devto: already published"); sys.exit(0)
+          # a manual run and the late schedule must not both publish: skip a title we already have (drafts included).
+          # http() sends our User-Agent: dev.to answers 403 to Python's default one
+          mine = http("GET", "https://dev.to/api/articles/me/all?per_page=100",
+                      headers={"api-key": os.environ["DEVTO_API_KEY"], "Accept": "application/vnd.forem.api-v1+json"})
+          if any(a.get("title") == title[2:].strip() for a in mine):
+              print("devto: already published"); sys.exit(0)
           r = post_devto({"article": {"title": title[2:].strip(), "body_markdown": body.strip(), "published": True,
                                       "tags": ["mcp", "security", "ai", "opensource"]}})
           print("devto:", r)
