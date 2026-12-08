@@ -150,7 +150,7 @@ class LockCheckEndToEnd(unittest.TestCase):
             orig_probe = index.probe
 
             def build(tools):
-                index.probe = lambda url: ("open", tools)
+                index.probe = lambda url: ("open", tools, True)
                 try:
                     index.write_site([index.assess(reg, do_probe=True)], site)
                 finally:
@@ -206,14 +206,14 @@ class OrderIndependenceTest(unittest.TestCase):
     def test_remote_order_does_not_change_status_or_tools(self):
         from unittest import mock
         from mcpwatch import index
-        answers = {"https://a.example.com/mcp": ("auth", []), "https://b.example.com/mcp": ("open", [{"name": "t1", "description": "x"}]),
-                   "https://c.example.com/mcp": ("open", [{"name": "t2", "description": "y"}])}
+        answers = {"https://a.example.com/mcp": ("auth", [], False), "https://b.example.com/mcp": ("open", [{"name": "t1", "description": "x"}], True),
+                   "https://c.example.com/mcp": ("open", [{"name": "t2", "description": "y"}], True)}
         remotes = [{"url": u} for u in answers]
         outs = []
         for order in (remotes, remotes[::-1], [remotes[1], remotes[0], remotes[2]]):
             with mock.patch.object(index, "probe", lambda u: answers[u]), mock.patch.object(index, "public_host", lambda u: True):
                 r = index.assess({"name": "x", "remotes": order})
-            outs.append((r["auth"], r["fp"]))
+            outs.append((r["auth"], r["fp"], r["tsd"]["digest"]))
         self.assertEqual(len(set(map(repr, outs))), 1)
         self.assertEqual(outs[0][0], "open")
 

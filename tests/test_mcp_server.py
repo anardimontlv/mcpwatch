@@ -53,7 +53,7 @@ class Site:
     def build(self, tools):
         from mcpwatch import index
         orig = index.probe
-        index.probe = lambda url: ("open", tools)
+        index.probe = lambda url: ("open", tools, True)
         try:
             index.write_site([index.assess(r, do_probe=True) for r in [CALC] + TWINS], self.dir)
         finally:

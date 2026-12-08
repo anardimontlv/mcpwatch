@@ -134,7 +134,7 @@ class ProbeSafetyTest(unittest.TestCase):
         from mcpwatch.index import public_host, probe
         for u in ("http://169.254.169.254/x", "http://127.0.0.1/mcp", "http://10.0.0.5/mcp", "http://[::1]/mcp", "file:///etc/passwd"):
             self.assertFalse(public_host(u), u)
-        self.assertEqual(probe("http://169.254.169.254/mcp"), ("down", []))
+        self.assertEqual(probe("http://169.254.169.254/mcp"), ("down", [], False))
 
     def _drip_server(self):
         import threading, time
@@ -255,7 +255,7 @@ class ProbeEtiquetteTest(unittest.TestCase):
             time.sleep(0.05)
             with lock:
                 live[0] -= 1
-            return "down", []
+            return "down", [], False
         with mock.patch.object(index, "public_host", lambda u: True), mock.patch.object(index, "_probe", fake):
             with ThreadPoolExecutor(16) as ex:
                 list(ex.map(index.probe, [f"https://same.example.com/mcp{i}" for i in range(12)]))
@@ -265,7 +265,7 @@ class ProbeEtiquetteTest(unittest.TestCase):
         from unittest import mock
         from mcpwatch import index
         called = []
-        with mock.patch.object(index, "OPTOUT", {"io.example/srv"}), mock.patch.object(index, "probe", lambda u: called.append(u) or ("open", [])):
+        with mock.patch.object(index, "OPTOUT", {"io.example/srv"}), mock.patch.object(index, "probe", lambda u: called.append(u) or ("open", [], True)):
             r = index.assess({"name": "io.example/srv", "remotes": [{"url": "https://srv.example.com/mcp"}]})
         self.assertEqual(called, [])
         self.assertIn("not probed (owner opt-out)", " ".join(r["notes"]))

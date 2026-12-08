@@ -15,6 +15,7 @@ from mcpwatch.scan import scan_server, scan_tools, score, badge, safe_url, is_se
 from mcpwatch.explain import EXPLAIN
 from mcpwatch.watch import fingerprints, registry_keys, shard2, diff
 from mcpwatch.webscan import write_scan_assets
+from mcpwatch.tool_set_digest import DigestError, contract as tsd_contract, extras as tsd_extras
 
 REGISTRY = "https://registry.modelcontextprotocol.io/v0/servers"
 UA = "mcpwatch-index/0.2 (+https://www.mcpwatch.io/probe)"
@@ -147,10 +148,13 @@ _host_slots, _host_lock = {}, threading.Lock()
 PER_HOST = 2  # never more than 2 concurrent probes to one hostname (shared hosting has many servers)
 
 
+MAX_TOOL_PAGES = 50  # tools/list pages per server; a longer list is fingerprinted as read but gets no digest
+
+
 def probe(url):
-    """Return (status, tools). status: 'auth' | 'open' | 'down'."""
+    """Return (status, tools, complete). status: 'auth' | 'open' | 'down'; complete: every tools/list page was read."""
     if not public_host(url):
-        return "down", []
+        return "down", [], False
     host = (urlsplit(url).hostname or "").lower()
     with _host_lock:
         slot = _host_slots.setdefault(host, threading.Semaphore(PER_HOST))
@@ -176,20 +180,34 @@ def _probe(url):
         init, sid = rpc(url, deadline=dl, body={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
             "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "mcpwatch", "version": "0.1"}}})
         if not init or "error" in init:
-            return "down", []
+            return "down", [], False
         try:
             rpc(url, {"jsonrpc": "2.0", "method": "notifications/initialized"}, sid, deadline=dl)
         except urllib.error.HTTPError:
             pass  # many servers answer 202/4xx to notifications; tools/list is what matters
-        res, _ = rpc(url, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}, sid, deadline=dl)
-        tools = (res or {}).get("result", {}).get("tools", [])
+        tools, cursor, complete = [], None, False
+        for page in range(MAX_TOOL_PAGES):
+            try:
+                res, _ = rpc(url, {"jsonrpc": "2.0", "id": 2 + page, "method": "tools/list",
+                                   **({"params": {"cursor": cursor}} if cursor else {})}, sid, deadline=dl)
+            except Exception:
+                if not page:
+                    raise
+                break  # a later page failed: keep what was read, but it isn't the whole list
+            r = (res or {}).get("result") if isinstance(res, dict) else None
+            r = r if isinstance(r, dict) else {}
+            tools += r["tools"] if isinstance(r.get("tools"), list) else []  # as served: a bad entry must void the digest
+            cursor = r.get("nextCursor")
+            if not isinstance(cursor, str) or not cursor:
+                complete = True
+                break
         _close(url, sid)
-        return "open", tools if isinstance(tools, list) else []
+        return "open", tools, complete
     except urllib.error.HTTPError as e:
         # only 401 means "auth required" (MCP spec); 403 is usually a firewall/rate limit: unknown, not auth
-        return ("auth" if e.code == 401 else "down"), []
+        return ("auth" if e.code == 401 else "down"), [], False
     except Exception:
-        return "down", []
+        return "down", [], False
 
 
 def load_optout():
@@ -210,9 +228,29 @@ def opted_out(name, url):
     return name.lower() in OPTOUT or (host and host in OPTOUT)
 
 
+def tool_set_digests(tools, endpoint):
+    """MTL/1 contract and extras digests (mcp-tool-set-digest/1) of a complete tools/list, or None if the spec gives none."""
+    try:
+        return {"endpoint": endpoint, "read_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "digest": tsd_contract(tools)[0], "extras": tsd_extras(tools)[0]}
+    except (DigestError, TypeError, RecursionError):
+        return None
+
+
+def write_digests(results, out):
+    """digests.jsonl: one row per server whose complete tool list we read today, in the format HISTOR's peer cross-check
+    reads (name, endpoint, digest, read_at; docs/cross-check.md in alexar76/histor), so independent observers can catch
+    each other's errors."""
+    with open(f"{out}/digests.jsonl", "w", encoding="utf-8") as fh:
+        for r in sorted(results, key=lambda r: r["name"]):
+            if r.get("tsd"):
+                fh.write(json.dumps({"name": r["name"], **r["tsd"], "version": r["version"]}, separators=(",", ":")) + "\n")
+
+
 def assess(s, do_probe=True):
     lst = lambda v: [x for x in v if isinstance(x, dict)] if isinstance(v, list) else []  # registry data is untrusted
     name, findings, notes, tools = str(s.get("name") or "unnamed"), [], [], []
+    tsd = None  # mcp-tool-set-digest/1 of the fingerprinted endpoint's complete tool list (published in digests.jsonl)
     auth = "none"  # none: no probeable remote; open/auth/down: first definitive probe result wins
     # sorted: registry order can change between runs and must not change which endpoints/tools we fingerprint
     for r in sorted(lst(s.get("remotes")), key=lambda r: str(r.get("url", "")))[:3]:  # cap per-server probe work
@@ -226,7 +264,7 @@ def assess(s, do_probe=True):
         if do_probe and opted_out(name, url):
             notes.append(f"{safe_url(url)}: not probed (owner opt-out)")
         elif do_probe and "{" not in url and url.startswith("http"):
-            status, t = probe(url)
+            status, t, complete = probe(url)
             # order-independent: any open endpoint makes the server open; otherwise auth beats down
             auth = max(auth, status, key=["none", "down", "auth", "open"].index)
             notes.append(f"{safe_url(url)}: {'requires auth' if status == 'auth' else 'answers without auth' if status == 'open' else 'not reachable'}")
@@ -236,6 +274,8 @@ def assess(s, do_probe=True):
                 if not tools:  # first open endpoint (in sorted order) defines the fingerprints
                     tools = t
                     findings += scan_tools(t, name)
+                    if complete:
+                        tsd = tool_set_digests(t, url)
     pk = {}
     for p in lst(s.get("packages")):
         ident, ver = str(p.get("identifier", "")), str(p.get("version", ""))
@@ -255,7 +295,7 @@ def assess(s, do_probe=True):
             "notes": notes, "tools": [str(t.get("name", "?")) for t in lst(tools)][:100],
             "auth": auth, "fp": fingerprints(lst(tools)) if auth == "open" else None, "pk": pk,
             "verified": datetime.now(timezone.utc).strftime("%Y-%m-%d") if auth == "open" else None,
-            "keys": registry_keys(s), "tool_text": {str(t.get("name", "?")): str(t.get("description", ""))[:4000] for t in lst(tools)}}
+            "keys": registry_keys(s), "tsd": tsd, "tool_text": {str(t.get("name", "?")): str(t.get("description", ""))[:4000] for t in lst(tools)}}
 
 
 def slug(name):
@@ -883,6 +923,8 @@ def render_only(src, out):
     write_site(results, out, changes)
     shutil.rmtree(os.path.join(out, "m"), ignore_errors=True)  # lookup keys aren't in d/: keep the published ones
     shutil.copytree(os.path.join(src, "m"), os.path.join(out, "m"))
+    if os.path.exists(os.path.join(src, "digests.jsonl")):  # only a probing run can write it
+        shutil.copy(os.path.join(src, "digests.jsonl"), os.path.join(out, "digests.jsonl"))
     print(f"rendered {len(results)} servers from {src} into {out}/", file=sys.stderr)
 
 
@@ -930,6 +972,8 @@ def main(argv=None):
                 changes.append({"date": f[:10], "items": json.load(fh)})
     print(f"changes: {len(items)} server(s) changed since last run", file=sys.stderr)
     write_site(results, a.out, changes)
+    if not a.no_probe:
+        write_digests(results, a.out)
     print(f"indexed {len(results)} servers into {a.out}/", file=sys.stderr)
 
 

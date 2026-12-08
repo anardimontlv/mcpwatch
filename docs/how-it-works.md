@@ -100,6 +100,15 @@ fields is not detected.
 
 Fingerprints are recorded only for servers whose status is `open`.
 
+### Shared tool-set digests
+
+Every daily scan also publishes [`/digests.jsonl`](https://www.mcpwatch.io/digests.jsonl): one row per server whose
+complete tool list we read (every `tools/list` page), with the
+[mcp-tool-set-digest/1](https://github.com/alexar76/mcp-tool-set-digest) contract digest (`digest`) and extras digest
+(`extras`, which covers `title` and `annotations`), the endpoint and the time of the read. HISTOR, CrawlCheck and the MCP
+Transparency Log compute the same digest, so independent observers can compare their records row by row and catch each other's
+errors, ours included. The rows use the format of [HISTOR's peer cross-check](https://github.com/alexar76/histor/blob/main/docs/cross-check.md).
+
 ## 4. Grading
 
 Each finding subtracts from 100: critical 40, high 20, medium 8, low 3. Duplicate findings (same rule and same
