@@ -149,6 +149,7 @@ PER_HOST = 2  # never more than 2 concurrent probes to one hostname (shared host
 
 
 MAX_TOOL_PAGES = 50  # tools/list pages per server; a longer list is fingerprinted as read but gets no digest
+MAX_TOOL_BYTES = 2 * MAX_BYTES  # all pages together: 48 parallel probes must not each hold 50 x 1 MB
 
 
 def probe(url):
@@ -185,7 +186,7 @@ def _probe(url):
             rpc(url, {"jsonrpc": "2.0", "method": "notifications/initialized"}, sid, deadline=dl)
         except urllib.error.HTTPError:
             pass  # many servers answer 202/4xx to notifications; tools/list is what matters
-        tools, cursor, complete = [], None, False
+        tools, cursor, complete, size = [], None, False, 0
         for page in range(MAX_TOOL_PAGES):
             try:
                 res, _ = rpc(url, {"jsonrpc": "2.0", "id": 2 + page, "method": "tools/list",
@@ -196,7 +197,11 @@ def _probe(url):
                 break  # a later page failed: keep what was read, but it isn't the whole list
             r = (res or {}).get("result") if isinstance(res, dict) else None
             r = r if isinstance(r, dict) else {}
-            tools += r["tools"] if isinstance(r.get("tools"), list) else []  # as served: a bad entry must void the digest
+            page_tools = r["tools"] if isinstance(r.get("tools"), list) else []
+            size += len(json.dumps(page_tools, separators=(",", ":")))
+            if page and size > MAX_TOOL_BYTES:
+                break  # over the budget: keep the pages within it, no digest
+            tools += page_tools  # as served: a bad entry must void the digest
             cursor = r.get("nextCursor")
             if not isinstance(cursor, str) or not cursor:
                 complete = True

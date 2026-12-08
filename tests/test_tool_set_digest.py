@@ -46,6 +46,12 @@ class PagedProbeTest(unittest.TestCase):
         self.assertEqual((status, [t["name"] for t in tools], complete), ("open", ["a", "b", "c"], True))
         self.assertEqual(params, [None, {"cursor": "c1"}, {"cursor": "c2"}])
 
+    def test_total_size_budget_stops_paging(self):
+        big = [{"name": f"t{i}", "description": "x" * 900_000} for i in range(4)]
+        (status, tools, complete), params = self._run([[t] for t in big])
+        self.assertEqual((status, len(tools), complete), ("open", 2, False))
+        self.assertEqual(len(params), 3)  # the third page went over and was dropped; no fourth request
+
     def test_every_exit_returns_three_values(self):
         for init in (None, {"error": {"code": -1}}):
             with mock.patch.object(index, "rpc", lambda *a, **k: (init, None)):
