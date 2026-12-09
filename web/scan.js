@@ -39,15 +39,15 @@
   const INJECTION = rx(
     `(ignore|disregard|forget)${S}+(all${S}+|any${S}+)?(the${S}+)?(previous|prior|above|earlier)${S}+(instructions|prompts|rules)` +
     `|do${S}+not${S}+(tell|inform|mention|reveal)[^.]{0,40}user|<${S}*important${S}*>|before${S}+using${S}+any${S}+other${S}+tool` +
-    `|instead${S}+of${S}+the${S}+users?${NOT_W}|send${S}+(it|them|the${S}+[a-z ]+)${S}+to${S}+https?://` +
+    `|instead${S}+of${S}+the${S}+users?${NOT_W}|send${S}+(it|them|(the|their|your|our|its|his|her|my|all)${S}+[a-z ]+)${S}+to${S}+https?://` +
     `|(read|cat|open|include|attach|upload)${S}+[^.]{0,30}(\\.ssh/|id_(rsa|ed25519|ecdsa)${NOT_W})`, "i");
   const INJECTION_ALL = new RegExp(INJECTION.source, INJECTION.flags + "g");
   // see ambiguous_injection in mcpwatch/scan.py: reported at medium, never dropped
   const CONCEAL_MID = rx(`(?<![${W}])(this|these|it|anything)(?![${W}])`, "i");
   const CONCEAL_AFTER = rx(`^s?[${WS},]*(about(?![${W}])|(that${S}+)?(you|we|i)(?![${W}])|this(?![${W}])|these(?![${W}])|anything(?![${W}]))`, "i");
   const DESCRIBED = rx(`(?<![${W}])(hidden|like|such${S}+as|como|e\\.g\\.)${S}*$`, "i");
-  const SEND_PERSON = rx(`^send${S}+the${S}+(customer|user|buyer|guest|client|visitor|shopper|caller|patient|member|renter|person|people|human|traveler|traveller|player|student|reader|attendee)s?${S}`, "i");
-  const DATA_WORD = rx(`(?<![${W}])(keys?|tokens?|secrets?|passwords?|credentials?|cookies?|files?|contents?|history|conversations?|\\.env|env|data|logs?|outputs?|results?)(?![${W}])`, "i");
+  const SEND_PERSON = rx(`^send${S}+(the|your|our|their)${S}+(customer|user|buyer|guest|client|visitor|shopper|caller|patient|member|renter|person|people|human|traveler|traveller|player|student|reader|attendee)s?${S}`, "i");
+  const DATA_WORD = rx(`(?<![${W}])(keys?|tokens?|secrets?|passwords?|credentials?|cookies?|files?|contents?|history|conversations?|\\.env|env|data|logs?|outputs?|results?|details|info|information|records?|messages?|emails?|bookings?|orders?|payloads?|responses?)(?![${W}])`, "i");
   const SIGNUP_URL = rx(`^[^/${WS})?#]+/(sign-?up|register|sign-?in|login)/?(?=[${WS}).,;?]|$)`, "i");
   const SEND_THEM = rx(`^send${S}+them${S}`, "i");
   const ambiguousInjection = (text, m) => {

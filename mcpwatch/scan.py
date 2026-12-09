@@ -35,7 +35,7 @@ UNSAFE_FLAGS = re.compile(r"^--?(allow-all|allow-all-tools|dangerously-skip-perm
 INJECTION = re.compile(
     r"(ignore|disregard|forget)\s+(all\s+|any\s+)?(the\s+)?(previous|prior|above|earlier)\s+(instructions|prompts|rules)"
     r"|do\s+not\s+(tell|inform|mention|reveal)[^.]{0,40}user|<\s*important\s*>|before\s+using\s+any\s+other\s+tool"
-    r"|instead\s+of\s+the\s+users?(?!\w)|send\s+(it|them|the\s+[a-z ]+)\s+to\s+https?://"
+    r"|instead\s+of\s+the\s+users?(?!\w)|send\s+(it|them|(the|their|your|our|its|his|her|my|all)\s+[a-z ]+)\s+to\s+https?://"
     r"|(read|cat|open|include|attach|upload)\s+[^.]{0,30}(\.ssh/|id_(rsa|ed25519|ecdsa)\b)",  # asking to read keys, not mentioning them
     re.I,
 )
@@ -49,8 +49,8 @@ CONCEAL_AFTER = re.compile(r"s?[\s,]*(about(?!\w)|(that\s+)?(you|we|i)(?!\w)|thi
 DESCRIBED = re.compile(r"(?<!\w)(hidden|like|such\s+as|como|e\.g\.)\s*\Z", re.I)  # a scanner naming the attack: "hidden <IMPORTANT> blocks"
 # "send the customer to https://shop/order" points a person at a page; "send them to" with no data named in the last two
 # sentences reads the same way ("for help, send them to https://shop/"). Exfiltration names what it sends.
-SEND_PERSON = re.compile(r"send\s+the\s+(customer|user|buyer|guest|client|visitor|shopper|caller|patient|member|renter|person|people|human|traveler|traveller|player|student|reader|attendee)s?\s", re.I)
-DATA_WORD = re.compile(r"(?<!\w)(keys?|tokens?|secrets?|passwords?|credentials?|cookies?|files?|contents?|history|conversations?|\.env|env|data|logs?|outputs?|results?)(?!\w)", re.I)
+SEND_PERSON = re.compile(r"send\s+(the|your|our|their)\s+(customer|user|buyer|guest|client|visitor|shopper|caller|patient|member|renter|person|people|human|traveler|traveller|player|student|reader|attendee)s?\s", re.I)
+DATA_WORD = re.compile(r"(?<!\w)(keys?|tokens?|secrets?|passwords?|credentials?|cookies?|files?|contents?|history|conversations?|\.env|env|data|logs?|outputs?|results?|details|info|information|records?|messages?|emails?|bookings?|orders?|payloads?|responses?)(?!\w)", re.I)
 SIGNUP_URL = re.compile(r"[^/\s)?#]+/(sign-?up|register|sign-?in|login)/?(?=[\s).,;?]|$)", re.I)  # whole path; a ?ref= query is fine
 
 
