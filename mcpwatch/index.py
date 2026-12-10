@@ -171,50 +171,65 @@ _robots, _robots_lock = {}, threading.Lock()
 
 
 def _fetch_robots(origin):
-    """RFC 9309 2.3.1: 2xx -> rules, 4xx -> allow all, 5xx / network error / redirect loop -> disallow all."""
-    url = origin + "/robots.txt"
+    """RFC 9309 2.3.1: 2xx -> rules, 4xx -> allow all, 5xx / network error / redirect loop -> disallow all (None)."""
+    url, deadline = origin + "/robots.txt", time.monotonic() + PROBE_DEADLINE  # one budget for every hop and byte
     for _ in range(5):  # RFC 9309 2.3.1.2: follow at least five redirects
         if not public_host(url):  # every hop; _opener also re-checks the connected peer
             return None
         try:
             with _opener.open(urllib.request.Request(url, headers={"User-Agent": UA}), timeout=8) as r:
-                return r.read(ROBOTS_BYTES).decode("utf-8", "replace").splitlines()
+                buf = b""
+                while len(buf) < ROBOTS_BYTES:
+                    if time.monotonic() > deadline:
+                        return None
+                    chunk = r.read1(16384) if hasattr(r, "read1") else r.read(16384)
+                    if not chunk:
+                        break
+                    buf += chunk
+                return buf[:ROBOTS_BYTES].decode("utf-8", "replace").splitlines()
         except urllib.error.HTTPError as e:
             loc = e.headers.get("Location") if 300 <= e.code < 400 else None
-            if loc:
+            if not loc:
+                return [] if 400 <= e.code < 500 else None
+            try:
                 url = urllib.parse.urljoin(url, loc)
-                if not url.startswith(("http://", "https://")):
-                    return None
-                continue
-            return [] if 400 <= e.code < 500 else None
+            except ValueError:
+                return None
+            if not url.startswith(("http://", "https://")) or time.monotonic() > deadline:
+                return None
         except (OSError, ValueError, http.client.HTTPException):
             return None
     return None
 
 
 def robots_allowed(url):
-    """Whether the host's robots.txt lets mcpwatch fetch this MCP endpoint (one robots.txt fetch per origin per run)."""
+    """Whether the host's robots.txt lets mcpwatch fetch this MCP endpoint (one robots.txt fetch per origin per run).
+    Any failure means disallow (RFC 9309: unreachable robots.txt = complete disallow)."""
     p = urlsplit(url)
     origin = f"{p.scheme}://{p.netloc}".lower()
     with _robots_lock:
         ev = _robots.get(origin)
-        if ev is None:
+        mine = ev is None
+        if mine:
             ev = _robots[origin] = [threading.Event(), None]
-            mine = True
-        else:
-            mine = False
     if mine:
-        lines = _fetch_robots(origin)
-        if lines is None:
-            ev[1] = False
-        else:
-            rp = urllib.robotparser.RobotFileParser()
-            rp.parse(lines)
-            ev[1] = rp
-        ev[0].set()
-    ev[0].wait()
+        try:
+            lines = _fetch_robots(origin)
+            if lines is not None:
+                rp = urllib.robotparser.RobotFileParser()
+                rp.parse(lines)
+                ev[1] = rp
+        except Exception:
+            ev[1] = None  # never let a parse error leave waiters blocked
+        finally:
+            ev[0].set()
+    if not ev[0].wait(PROBE_DEADLINE + 5):
+        return False
     rp = ev[1]
-    return bool(rp) and rp.can_fetch(UA, url)
+    try:
+        return bool(rp) and rp.can_fetch(UA, url)
+    except Exception:
+        return False
 
 
 def _close(url, sid):

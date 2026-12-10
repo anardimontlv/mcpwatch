@@ -298,6 +298,11 @@ class ProbeEtiquetteTest(unittest.TestCase):
         self.assertEqual(got, {"https://a.example/mcp": False, "https://a.example/other": True, "https://b.example/mcp": False,
                                "https://c.example/mcp": True, "https://d.example/mcp": True, "https://e.example/mcp": False})
         self.assertEqual(sorted(fetched), sorted(rules))  # one fetch per origin
+        def boom(o):
+            raise RuntimeError("parser bug")
+        with mock.patch.object(index, "_robots", {}), mock.patch.object(index, "_fetch_robots", boom):
+            self.assertFalse(index.robots_allowed("https://f.example/mcp"))
+            self.assertFalse(index.robots_allowed("https://f.example/mcp"))  # second caller is not left waiting
 
     def test_robots_disallowed_server_not_probed_or_penalised(self):
         from unittest import mock
