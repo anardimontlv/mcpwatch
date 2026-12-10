@@ -3,6 +3,9 @@
 One short paragraph per release, headed `## <version> (<YYYY-MM-DD>)`. The release workflow posts it to Bluesky and
 Mastodon, and the weekly dev.to article lists the releases of that week.
 
+## 0.3.6 (2026-12-09)
+Far fewer false tool-poisoning alarms: accuracy notes, shop links and security tools that quote attacks are no longer graded D/F. The check now also catches "send their <data> to https://..." and invisible characters spread between letters, and it reads every page of a server's tool list.
+
 ## 0.3.5 (2026-12-01)
 The install check also asks when a server is started through a shell, `cmd /c` or another wrapper, and when an MCP command uses shell variables or expansion it can't see through.
 
