@@ -48,7 +48,11 @@ Exactly three JSON-RPC messages, in order, over Streamable HTTP (POST):
 3. `tools/list`.
 
 No tool is ever called. No credentials are sent. The `Mcp-Session-Id` returned by the server is echoed back, as
-the protocol requires. The User-Agent is `mcpwatch-index/0.1 (+https://github.com/anardimontlv/mcpwatch)`.
+the protocol requires. The User-Agent is `mcpwatch-index/0.2 (+https://www.mcpwatch.io/probe)`.
+
+We always ask for protocol version `2025-06-18`, even when a server supports a newer one. Some servers return a different
+tool list depending on the negotiated version, so every tool list, fingerprint and digest we publish is the `2025-06-18`
+view of that server. An observer that negotiates another version can see a different list without either side being wrong.
 
 ### Result
 
