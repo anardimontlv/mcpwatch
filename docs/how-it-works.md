@@ -32,6 +32,13 @@ trusted.
 For each server, the indexer looks at up to 3 `remotes` from its registry entry. A remote is probed only if its URL
 starts with `http` and contains no `{` (templated URLs are skipped).
 
+### robots.txt
+
+Before probing, the indexer fetches `robots.txt` once per origin per run (RFC 9309, User-Agent token `mcpwatch-index`).
+If it disallows the MCP endpoint's path, the endpoint is not contacted and its page says "not probed (robots.txt)".
+A 4xx answer means no rules; a 5xx, a network error, a redirect loop or a redirect to a non-public address means
+"disallow everything" for that run. Skipping never lowers a grade.
+
 ### What is sent
 
 Exactly three JSON-RPC messages, in order, over Streamable HTTP (POST):

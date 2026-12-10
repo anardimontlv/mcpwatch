@@ -234,7 +234,7 @@ class OrderIndependenceTest(unittest.TestCase):
         from mcpwatch import index
         def boom(*a, **k):
             raise urllib.error.HTTPError("u", 403, "Forbidden", {}, None)
-        with mock.patch.object(index, "public_host", lambda u: True), mock.patch.object(index, "rpc", boom):
+        with mock.patch.object(index, "public_host", lambda u: True), mock.patch.object(index, "robots_allowed", lambda u: True), mock.patch.object(index, "rpc", boom):
             self.assertEqual(index.probe("https://x.example.com/mcp")[0], "down")
 
 

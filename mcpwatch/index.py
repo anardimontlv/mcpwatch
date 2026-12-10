@@ -6,7 +6,7 @@
 Remote servers get a read-only MCP handshake + tools/list (no tool is ever called).
 Package servers get static checks only: third-party code is never run.
 """
-import argparse, html, json, os, re, sys, time, urllib.error, urllib.request
+import argparse, html, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request, urllib.robotparser
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import hashlib, http.client, ipaddress, socket, threading
@@ -153,14 +153,68 @@ MAX_TOOL_BYTES = 2 * MAX_BYTES  # all pages together: 48 parallel probes must no
 
 
 def probe(url):
-    """Return (status, tools, complete). status: 'auth' | 'open' | 'down'; complete: every tools/list page was read."""
+    """Return (status, tools, complete). status: 'auth' | 'open' | 'down' | 'robots' (robots.txt disallows us);
+    complete: every tools/list page was read."""
     if not public_host(url):
         return "down", [], False
+    if not robots_allowed(url):
+        return "robots", [], False
     host = (urlsplit(url).hostname or "").lower()
     with _host_lock:
         slot = _host_slots.setdefault(host, threading.Semaphore(PER_HOST))
     with slot:
         return _probe(url)
+
+
+ROBOTS_BYTES = 500 * 1024  # RFC 9309 2.5: parse at least 500 KiB
+_robots, _robots_lock = {}, threading.Lock()
+
+
+def _fetch_robots(origin):
+    """RFC 9309 2.3.1: 2xx -> rules, 4xx -> allow all, 5xx / network error / redirect loop -> disallow all."""
+    url = origin + "/robots.txt"
+    for _ in range(5):  # RFC 9309 2.3.1.2: follow at least five redirects
+        if not public_host(url):  # every hop; _opener also re-checks the connected peer
+            return None
+        try:
+            with _opener.open(urllib.request.Request(url, headers={"User-Agent": UA}), timeout=8) as r:
+                return r.read(ROBOTS_BYTES).decode("utf-8", "replace").splitlines()
+        except urllib.error.HTTPError as e:
+            loc = e.headers.get("Location") if 300 <= e.code < 400 else None
+            if loc:
+                url = urllib.parse.urljoin(url, loc)
+                if not url.startswith(("http://", "https://")):
+                    return None
+                continue
+            return [] if 400 <= e.code < 500 else None
+        except (OSError, ValueError, http.client.HTTPException):
+            return None
+    return None
+
+
+def robots_allowed(url):
+    """Whether the host's robots.txt lets mcpwatch fetch this MCP endpoint (one robots.txt fetch per origin per run)."""
+    p = urlsplit(url)
+    origin = f"{p.scheme}://{p.netloc}".lower()
+    with _robots_lock:
+        ev = _robots.get(origin)
+        if ev is None:
+            ev = _robots[origin] = [threading.Event(), None]
+            mine = True
+        else:
+            mine = False
+    if mine:
+        lines = _fetch_robots(origin)
+        if lines is None:
+            ev[1] = False
+        else:
+            rp = urllib.robotparser.RobotFileParser()
+            rp.parse(lines)
+            ev[1] = rp
+        ev[0].set()
+    ev[0].wait()
+    rp = ev[1]
+    return bool(rp) and rp.can_fetch(UA, url)
 
 
 def _close(url, sid):
@@ -270,6 +324,9 @@ def assess(s, do_probe=True):
             notes.append(f"{safe_url(url)}: not probed (owner opt-out)")
         elif do_probe and "{" not in url and url.startswith("http"):
             status, t, complete = probe(url)
+            if status == "robots":
+                notes.append(f"{safe_url(url)}: not probed (robots.txt)")
+                continue
             # order-independent: any open endpoint makes the server open; otherwise auth beats down
             auth = max(auth, status, key=["none", "down", "auth", "open"].index)
             notes.append(f"{safe_url(url)}: {'requires auth' if status == 'auth' else 'answers without auth' if status == 'open' else 'not reachable'}")
@@ -502,7 +559,7 @@ if(!r.f.length){k.append(kh,$('p','✓ No issues found by current checks.','okli
 out.push(k);
 // ---- what was checked ----
 const c=card('What was checked'),eu=$('ul',null,'feed rlist');
-const NS=[[/: answers without auth$/,'Answers without auth','md'],[/: requires auth$/,'Requires auth','ok'],[/: not reachable$/,'Not reachable','lo'],[/: not probed \(owner opt-out\)$/,'Not probed (owner opt-out)','lo']];
+const NS=[[/: answers without auth$/,'Answers without auth','md'],[/: requires auth$/,'Requires auth','ok'],[/: not reachable$/,'Not reachable','lo'],[/: not probed \(owner opt-out\)$/,'Not probed (owner opt-out)','lo'],[/: not probed \(robots\.txt\)$/,'Not probed (robots.txt)','lo']];
 (r.o||[]).forEach(o=>{const li=$('li',null,'rrow'),h=$('div',null,'rhd'),hit=NS.find(n=>n[0].test(o));
  if(hit){h.append($('code',o.replace(hit[0],''),'wrap'),badge(hit[1],hit[2]))}else h.append($('span',o,'wrap'));li.append(h);eu.append(li)});
 if(!(r.o||[]).length)eu.append($('li','No remote endpoint: this server runs locally from a package, so only its published config was checked.','rrow mut'));

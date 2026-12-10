@@ -266,7 +266,7 @@ class ProbeEtiquetteTest(unittest.TestCase):
             with lock:
                 live[0] -= 1
             return "down", [], False
-        with mock.patch.object(index, "public_host", lambda u: True), mock.patch.object(index, "_probe", fake):
+        with mock.patch.object(index, "public_host", lambda u: True), mock.patch.object(index, "robots_allowed", lambda u: True), mock.patch.object(index, "_probe", fake):
             with ThreadPoolExecutor(16) as ex:
                 list(ex.map(index.probe, [f"https://same.example.com/mcp{i}" for i in range(12)]))
         self.assertLessEqual(peak[0], index.PER_HOST)
@@ -281,6 +281,32 @@ class ProbeEtiquetteTest(unittest.TestCase):
         self.assertIn("not probed (owner opt-out)", " ".join(r["notes"]))
         self.assertEqual(r["grade"], "A")
 
+
+    def test_robots_txt_rfc9309(self):
+        from unittest import mock
+        from mcpwatch import index
+        rules = {"https://a.example": ["User-agent: *", "Disallow: /mcp"],
+                 "https://b.example": ["User-agent: mcpwatch", "Disallow: /", "", "User-agent: *", "Allow: /"],
+                 "https://c.example": ["User-agent: other", "Disallow: /"],
+                 "https://d.example": [],  # 4xx: no robots.txt, everything allowed
+                 "https://e.example": None}  # 5xx / unreachable: assume complete disallow
+        fetched = []
+        with mock.patch.object(index, "_robots", {}), \
+                mock.patch.object(index, "_fetch_robots", lambda o: fetched.append(o) or rules[o]):
+            got = {u: index.robots_allowed(u) for u in ("https://a.example/mcp", "https://a.example/other", "https://b.example/mcp",
+                                                         "https://c.example/mcp", "https://d.example/mcp", "https://e.example/mcp")}
+        self.assertEqual(got, {"https://a.example/mcp": False, "https://a.example/other": True, "https://b.example/mcp": False,
+                               "https://c.example/mcp": True, "https://d.example/mcp": True, "https://e.example/mcp": False})
+        self.assertEqual(sorted(fetched), sorted(rules))  # one fetch per origin
+
+    def test_robots_disallowed_server_not_probed_or_penalised(self):
+        from unittest import mock
+        from mcpwatch import index
+        with mock.patch.object(index, "public_host", lambda u: True), mock.patch.object(index, "robots_allowed", lambda u: False), \
+                mock.patch.object(index, "_probe", lambda u: self.fail("probed despite robots.txt")):
+            r = index.assess({"name": "io.example/srv", "remotes": [{"url": "https://srv.example.com/mcp"}]})
+        self.assertIn("not probed (robots.txt)", " ".join(r["notes"]))
+        self.assertEqual((r["grade"], r["auth"]), ("A", "none"))
 
 class WindowsAndPipxTest(unittest.TestCase):
     def test_cmd_c_npx_is_scanned_as_npx(self):

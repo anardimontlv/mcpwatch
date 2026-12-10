@@ -63,7 +63,7 @@ class PagedProbeTest(unittest.TestCase):
 
     def test_digest_only_for_complete_lists_and_feed_written(self):
         t = [{"name": "z", "description": "d"}, {"name": "a", "inputSchema": {"type": "object"}}]
-        with mock.patch.object(index, "public_host", lambda u: True):
+        with mock.patch.object(index, "public_host", lambda u: True), mock.patch.object(index, "robots_allowed", lambda u: True):
             with mock.patch.object(index, "probe", lambda u: ("open", t, True)):
                 full = index.assess({"name": "io.x/full", "version": "1.0.0", "remotes": [{"url": "https://x.example.com/mcp"}]})
             with mock.patch.object(index, "probe", lambda u: ("open", t, False)):

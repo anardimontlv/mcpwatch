@@ -18,7 +18,7 @@
 <li>User-Agent: <code>mcpwatch-index/0.2 (+https://www.mcpwatch.io/probe)</code>.</li>
 </ul>
 <h2>Opt out</h2>
-<p>Open an issue titled "Opt out: &lt;your registry server name or hostname&gt;" at <a href="https://github.com/anardimontlv/mcpwatch/issues/new?labels=opt-out&amp;title=Opt+out%3A+">github.com/anardimontlv/mcpwatch</a>. Opted-out servers are no longer contacted. Their page keeps only the checks based on public registry data and says "not probed (owner opt-out)"; opting out never lowers a grade.</p>
+<p>The fastest way is <code>robots.txt</code> (RFC 9309): we read it once per host per daily run, and a <code>Disallow</code> for <code>mcpwatch</code> or <code>*</code> that covers your MCP path means we don't send it anything. If your <code>robots.txt</code> answers with a server error, we treat the whole host as disallowed for that day. Or: Open an issue titled "Opt out: &lt;your registry server name or hostname&gt;" at <a href="https://github.com/anardimontlv/mcpwatch/issues/new?labels=opt-out&amp;title=Opt+out%3A+">github.com/anardimontlv/mcpwatch</a>. Opted-out servers are no longer contacted. Their page keeps only the checks based on public registry data and says "not probed (owner opt-out)"; opting out never lowers a grade.</p>
 <h2>Why we do this</h2>
 <p>Developers connect AI agents to MCP servers, and an agent reads tool descriptions as instructions. Publishing which tools a public endpoint exposes, and noticing when they change, helps people decide what to trust. The method is documented in <a href="https://github.com/anardimontlv/mcpwatch/blob/main/docs/how-it-works.md">how it works</a>, and the indexer's source code is public.</p>
 </article>
