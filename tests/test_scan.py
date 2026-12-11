@@ -335,7 +335,7 @@ class ProbeEtiquetteTest(unittest.TestCase):
                 mock.patch.object(index, "_probe", lambda u: calls.append(u) or ("down", [], False)):
             got = [index.probe(f"https://tarpit.example/s{i}")[0] for i in range(6)]
             index.probe("https://other.example/mcp")
-        self.assertEqual(got, ["down"] * 6)
+        self.assertEqual(got, ["down"] * 3 + ["skipped"] * 3)  # skipped, never published as down
         self.assertEqual(len(calls), 4)  # 3 strikes on tarpit.example, then only other.example is probed
 
     def test_robots_disallowed_server_not_probed_or_penalised(self):

@@ -190,7 +190,7 @@ def probe(url):
         slot = _host_slots.setdefault(host, threading.Semaphore(PER_HOST))
     with slot:
         if _host_slow.get(host, 0) >= SLOW_HOST_STRIKES:
-            return "down", [], False  # this host stalls probes: don't let its other servers hold the workers
+            return "skipped", [], False  # host stalls probes: not probed, so never published as down (shared hosts)
         t = time.monotonic()
         res = _probe(url)
         if time.monotonic() - t >= PROBE_DEADLINE:
@@ -378,8 +378,9 @@ def assess(s, do_probe=True):
             notes.append(f"{safe_url(url)}: not probed (owner opt-out)")
         elif do_probe and "{" not in url and url.startswith("http"):
             status, t, complete = probe(url)
-            if status == "robots":
-                notes.append(f"{safe_url(url)}: not probed (robots.txt)")
+            if status in ("robots", "skipped"):
+                why = "robots.txt" if status == "robots" else "this host stalled other probes in this run"
+                notes.append(f"{safe_url(url)}: not probed ({why})")
                 continue
             # order-independent: any open endpoint makes the server open; otherwise auth beats down
             auth = max(auth, status, key=["none", "down", "auth", "open"].index)
