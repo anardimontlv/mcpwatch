@@ -63,6 +63,31 @@ def _check_peer(sock):
     if not ipaddress.ip_address(sock.getpeername()[0].split("%")[0]).is_global:
         sock.close()
         raise ConnectionRefusedError("refusing non-public address")
+    with _reap_lock:
+        _reap.append((time.monotonic() + CONN_LIMIT, sock))
+
+
+# A server can drip one byte every few seconds into the status line or headers: no socket timeout fires and our
+# deadlines are only checked once the body is read. The reaper shuts every connection down CONN_LIMIT s after connect.
+CONN_LIMIT = 25
+_reap, _reap_lock = [], threading.Lock()
+
+
+def _reaper():
+    while True:
+        time.sleep(1)
+        now = time.monotonic()
+        with _reap_lock:
+            due = [s for t, s in _reap if t <= now]
+            _reap[:] = [(t, s) for t, s in _reap if t > now]
+        for s in due:
+            try:
+                s.shutdown(socket.SHUT_RDWR)  # unblocks a recv in another thread; already-closed sockets just raise
+            except OSError:
+                pass
+
+
+threading.Thread(target=_reaper, daemon=True).start()
 
 
 class _GuardedHTTP(http.client.HTTPConnection):
@@ -144,7 +169,8 @@ def sse_response(raw):
     return None
 
 
-_host_slots, _host_lock = {}, threading.Lock()
+_host_slots, _host_lock, _host_slow = {}, threading.Lock(), {}
+SLOW_HOST_STRIKES = 3  # probes that ran to the deadline before a host's remaining servers are marked down unprobed
 PER_HOST = 2  # never more than 2 concurrent probes to one hostname (shared hosting has many servers)
 
 
@@ -163,7 +189,14 @@ def probe(url):
     with _host_lock:
         slot = _host_slots.setdefault(host, threading.Semaphore(PER_HOST))
     with slot:
-        return _probe(url)
+        if _host_slow.get(host, 0) >= SLOW_HOST_STRIKES:
+            return "down", [], False  # this host stalls probes: don't let its other servers hold the workers
+        t = time.monotonic()
+        res = _probe(url)
+        if time.monotonic() - t >= PROBE_DEADLINE:
+            with _host_lock:
+                _host_slow[host] = _host_slow.get(host, 0) + 1
+        return res
 
 
 ROBOTS_BYTES = 500 * 1024  # RFC 9309 2.5: parse at least 500 KiB

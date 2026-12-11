@@ -314,6 +314,30 @@ class ProbeEtiquetteTest(unittest.TestCase):
             self.assertLess(time.monotonic() - t, 0.05)
             hang.set()
 
+    def test_reaper_unblocks_a_connection_that_drips_forever(self):
+        import socket
+        from mcpwatch import index
+        a, b = socket.socketpair()
+        with index._reap_lock:
+            index._reap.append((time.monotonic(), a))  # due now: the server never finishes its status line
+        a.settimeout(10)
+        t = time.monotonic()
+        self.assertEqual(a.recv(1), b"")  # shut down by the reaper, not left blocked
+        self.assertLess(time.monotonic() - t, 3)
+        a.close(); b.close()
+
+    def test_slow_host_stops_being_probed_after_three_strikes(self):
+        from unittest import mock
+        from mcpwatch import index
+        calls = []
+        with mock.patch.object(index, "public_host", lambda u: True), mock.patch.object(index, "robots_allowed", lambda u: True), \
+                mock.patch.object(index, "PROBE_DEADLINE", 0), mock.patch.object(index, "_host_slow", {}), \
+                mock.patch.object(index, "_probe", lambda u: calls.append(u) or ("down", [], False)):
+            got = [index.probe(f"https://tarpit.example/s{i}")[0] for i in range(6)]
+            index.probe("https://other.example/mcp")
+        self.assertEqual(got, ["down"] * 6)
+        self.assertEqual(len(calls), 4)  # 3 strikes on tarpit.example, then only other.example is probed
+
     def test_robots_disallowed_server_not_probed_or_penalised(self):
         from unittest import mock
         from mcpwatch import index
