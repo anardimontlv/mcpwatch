@@ -169,8 +169,11 @@ def sse_response(raw):
     return None
 
 
-_host_slots, _host_lock, _host_slow = {}, threading.Lock(), {}
-SLOW_HOST_STRIKES = 3  # probes that ran to the deadline before a host's remaining servers are marked down unprobed
+_host_slots, _host_lock, _host_used = {}, threading.Lock(), {}
+# Probe seconds one hostname may use per run (15 min wall at PER_HOST=2). 2026-12-11: gateway.pipeworx.io took 11-14 s
+# per probe for 2,075 servers (3.5 h on 2 slots) and the job hit its limit. The run order is shuffled daily, so the
+# budget covers a different subset of a slow host's servers each day.
+HOST_BUDGET = 1800
 PER_HOST = 2  # never more than 2 concurrent probes to one hostname (shared hosting has many servers)
 
 
@@ -189,13 +192,12 @@ def probe(url):
     with _host_lock:
         slot = _host_slots.setdefault(host, threading.Semaphore(PER_HOST))
     with slot:
-        if _host_slow.get(host, 0) >= SLOW_HOST_STRIKES:
-            return "skipped", [], False  # host stalls probes: not probed, so never published as down (shared hosts)
+        if _host_used.get(host, 0) >= HOST_BUDGET:
+            return "skipped", [], False  # not probed: keeps yesterday's data, never published as down (shared hosts)
         t = time.monotonic()
         res = _probe(url)
-        if time.monotonic() - t >= PROBE_DEADLINE:
-            with _host_lock:
-                _host_slow[host] = _host_slow.get(host, 0) + 1
+        with _host_lock:
+            _host_used[host] = _host_used.get(host, 0) + time.monotonic() - t
         return res
 
 
@@ -967,10 +969,14 @@ def track_changes(results, prev, today=None, old_text=None):
         old = prev.get(slug(r["name"])) or {}
         if not old:
             continue
-        if r["fp"] is None and old.get("h") and r["auth"] in ("down", "none"):
+        carried = r["fp"] is None and old.get("h") and r["auth"] in ("down", "none")
+        if carried:
             r["fp"] = old["h"]  # unknown is not "all tools removed"
             vd = old.get("vd")  # only a real, non-future date may be carried forward
             r["verified"] = vd if isinstance(vd, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", vd) and vd <= today else None
+        if carried and old.get("g") and old.get("rv") == RULES_VERSION:
+            # unprobed: no tool findings today, so a "better" grade would be an artifact of not looking
+            r["grade"], r["score"] = old["g"], old.get("s", r["score"])
         cur = {"h": r["fp"], "a": r["auth"] if r["auth"] != "down" else old.get("a"), "g": r["grade"], "p": r["pk"], "rv": RULES_VERSION}
         ch, diffs = diff(old, cur), {}
         for c in ch[:]:
@@ -1064,6 +1070,8 @@ def main(argv=None):
         return render_only(a.render_from, a.out)
     servers = fetch_registry(a.limit)
     print(f"registry: {len(servers)} active servers", file=sys.stderr)
+    import random
+    random.Random(datetime.now(timezone.utc).strftime("%Y-%m-%d")).shuffle(servers)  # spread hosts; rotate budgets
     import faulthandler
     faulthandler.dump_traceback_later(95 * 60)  # if a run nears the 120-min job limit, log where every thread is stuck
     t0, done = time.monotonic(), [0]
@@ -1077,6 +1085,8 @@ def main(argv=None):
     with ThreadPoolExecutor(48) as ex:
         results = list(ex.map(one, servers))
     faulthandler.cancel_dump_traceback_later()
+    over = sorted(h for h, t in _host_used.items() if t >= HOST_BUDGET)
+    print(f"probe phase {time.monotonic() - t0:.0f}s; hosts over budget (rest not probed): {over}", file=sys.stderr)
     prev = load_prev(a.prev) if a.prev else {}
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     old_text = {}

@@ -119,6 +119,16 @@ class TrackTest(unittest.TestCase):
         self.assertEqual((routine["notable"], "same_version" in routine), ([], False))  # a routine reword is not counted
         self.assertNotIn("same_version", track_changes([cur("1.0.0", "open")], {k: {kk: vv for kk, vv in v.items() if kk != "v"} for k, v in prev.items()})[0])  # unknown
 
+    def test_unprobed_server_keeps_last_grade_and_shows_no_change(self):
+        from mcpwatch.index import track_changes, slug, RULES_VERSION
+        prev = {slug("x"): {"h": {"t": "aaa"}, "a": "open", "g": "D", "s": 40, "p": {}, "rv": RULES_VERSION}}
+        r = {"name": "x", "fp": None, "auth": "none", "grade": "A", "score": 100, "pk": {}, "tool_text": {}}  # skipped today
+        self.assertEqual(track_changes([r], prev), [])  # no fake "grade improved" on the radar
+        self.assertEqual((r["grade"], r["score"], r["fp"]), ("D", 40, {"t": "aaa"}))  # published as last measured
+        r2 = {**r, "fp": None, "grade": "A", "score": 100}
+        track_changes([r2], {slug("x"): {**prev[slug("x")], "rv": "old"}})
+        self.assertEqual(r2["grade"], "A")  # a grade from older rules is not carried
+
     def test_text_diffs_numbers_only_and_schema(self):
         from mcpwatch.index import track_changes, tool_texts, slug
         old_t = {"h_a": "Routes to one of 7,867 tools across 2062 sources.", "h_b": "Search the catalog.",
