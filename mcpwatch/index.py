@@ -202,6 +202,21 @@ def _fetch_robots(origin):
     return None
 
 
+def _load_robots(origin, ev):
+    try:
+        lines = _fetch_robots(origin)
+        rp = None
+        if lines is not None:
+            rp = urllib.robotparser.RobotFileParser()
+            rp.parse(lines)
+    except Exception:
+        rp = None
+    with _robots_lock:
+        if not ev[0].is_set():  # a waiter that gave up already settled this origin as disallowed
+            ev[1] = rp
+            ev[0].set()
+
+
 def robots_allowed(url):
     """Whether the host's robots.txt lets mcpwatch fetch this MCP endpoint (one robots.txt fetch per origin per run).
     Any failure means disallow (RFC 9309: unreachable robots.txt = complete disallow)."""
@@ -209,22 +224,13 @@ def robots_allowed(url):
     origin = f"{p.scheme}://{p.netloc}".lower()
     with _robots_lock:
         ev = _robots.get(origin)
-        mine = ev is None
-        if mine:
+        if ev is None:
             ev = _robots[origin] = [threading.Event(), None]
-    if mine:
-        try:
-            lines = _fetch_robots(origin)
-            if lines is not None:
-                rp = urllib.robotparser.RobotFileParser()
-                rp.parse(lines)
-                ev[1] = rp
-        except Exception:
-            ev[1] = None  # never let a parse error leave waiters blocked
-        finally:
-            ev[0].set()
+            # own thread: a connect that outlives every timeout (8 s per resolved address) must not hold a probe worker
+            threading.Thread(target=_load_robots, args=(origin, ev), daemon=True).start()
     if not ev[0].wait(PROBE_DEADLINE + 5):
-        return False
+        with _robots_lock:
+            ev[0].set()  # settle as disallowed once: thousands of servers on one origin must not each wait 25 s
     rp = ev[1]
     try:
         return bool(rp) and rp.can_fetch(UA, url)
@@ -1024,8 +1030,19 @@ def main(argv=None):
         return render_only(a.render_from, a.out)
     servers = fetch_registry(a.limit)
     print(f"registry: {len(servers)} active servers", file=sys.stderr)
+    import faulthandler
+    faulthandler.dump_traceback_later(95 * 60)  # if a run nears the 120-min job limit, log where every thread is stuck
+    t0, done = time.monotonic(), [0]
+
+    def one(s):
+        r = assess(s, not a.no_probe)
+        done[0] += 1  # shortcut: unlocked counter, only for progress lines
+        if done[0] % 5000 == 0:
+            print(f"probed {done[0]}/{len(servers)} in {time.monotonic() - t0:.0f}s", file=sys.stderr, flush=True)
+        return r
     with ThreadPoolExecutor(48) as ex:
-        results = list(ex.map(lambda s: assess(s, not a.no_probe), servers))
+        results = list(ex.map(one, servers))
+    faulthandler.cancel_dump_traceback_later()
     prev = load_prev(a.prev) if a.prev else {}
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     old_text = {}

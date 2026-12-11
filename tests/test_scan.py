@@ -1,3 +1,5 @@
+import threading
+import time
 import unittest
 from mcpwatch.scan import scan_server, scan_tools, score, pkg_pinned
 
@@ -303,6 +305,14 @@ class ProbeEtiquetteTest(unittest.TestCase):
         with mock.patch.object(index, "_robots", {}), mock.patch.object(index, "_fetch_robots", boom):
             self.assertFalse(index.robots_allowed("https://f.example/mcp"))
             self.assertFalse(index.robots_allowed("https://f.example/mcp"))  # second caller is not left waiting
+        hang = threading.Event()
+        with mock.patch.object(index, "_robots", {}), mock.patch.object(index, "PROBE_DEADLINE", -24.9), \
+                mock.patch.object(index, "_fetch_robots", lambda o: hang.wait(5) and []):
+            self.assertFalse(index.robots_allowed("https://h.example/mcp"))  # a hung fetch costs the waiter 0.1 s, then...
+            t = time.monotonic()
+            self.assertFalse(index.robots_allowed("https://h.example/other"))  # ...the origin is settled: no second wait
+            self.assertLess(time.monotonic() - t, 0.05)
+            hang.set()
 
     def test_robots_disallowed_server_not_probed_or_penalised(self):
         from unittest import mock
