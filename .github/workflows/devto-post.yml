@@ -25,9 +25,14 @@ jobs:
           DEVTO_API_KEY: ${{ secrets.DEVTO_API_KEY }}
         run: |
           if [ -z "$FILE" ]; then
+            # GitHub starts this schedule hours late, often after midnight UTC: also take yesterday's post (the title
+            # check below stops a second publish). Today's post waits until today's scan has published.
             FILE=$(ls docs/posts/"$(date -u +%F)"-*.md 2>/dev/null | head -1)
-            [ -n "$FILE" ] || { echo "no post dated today"; exit 0; }
-            gh api "repos/$REPO/contents/$(date -u +%F).json?ref=history" --silent || { echo "today's scan hasn't published yet: not posting"; exit 1; }
+            if [ -n "$FILE" ] && ! gh api "repos/$REPO/contents/$(date -u +%F).json?ref=history" --silent; then
+              echo "today's scan hasn't published yet: $FILE waits for the next run"; FILE=""
+            fi
+            [ -n "$FILE" ] || FILE=$(ls docs/posts/"$(date -u -d yesterday +%F)"-*.md 2>/dev/null | head -1)
+            [ -n "$FILE" ] || { echo "no post dated today or yesterday"; exit 0; }
           fi
           echo "$FILE" | grep -Eq '^docs/posts/[0-9]{4}-[0-9]{2}-[0-9]{2}-[a-z0-9-]+\.md$' && [ -f "$FILE" ] || { echo "not a post file: $FILE"; exit 1; }
           python - "$FILE" <<'PY'
