@@ -7,7 +7,6 @@ Remote servers get a read-only MCP handshake + tools/list (no tool is ever calle
 Package servers get static checks only: third-party code is never run.
 """
 import argparse, html, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request, urllib.robotparser
-from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import hashlib, http.client, ipaddress, socket, threading
 from urllib.parse import urlsplit
@@ -733,7 +732,23 @@ syncChips();if(G)run();
 """
 
 
-def write_site(results, out, changes=None):
+def fresh_html(scan):
+    """How stale the radar can be: the last scan's length and, per large host, the age of its oldest tool data."""
+    if not scan or not scan.get("hosts"):
+        return ""
+    rows = "".join(f"<tr><td class='wrap'>{esc(e['host'])}</td><td class='n'>{e['servers']:,}</td><td class='n'>"
+                   f"{'today' if not e['age_days'] else str(e['age_days']) + (' day' if e['age_days'] == 1 else ' days')}"
+                   f"{' (over time budget)' if e.get('over_budget') else ''}</td></tr>" for e in scan["hosts"][:10])
+    return (f"<details class='sm'><summary>Freshness: last scan {esc(scan['date'])}, {scan['probe_seconds'] // 60} min; "
+            f"oldest tool data on a large host is {scan['max_age_days']} day(s) old</summary>"
+            "<p class='mut'>Each host gets 2 connections and a time budget per run. A host over budget is checked least "
+            "recently verified first, so every server on it is re-read within a few runs. "
+            "<a href='/probe'>How the index checks servers</a></p>"
+            "<table><thead><tr><th>Host</th><th class='n'>Servers</th><th class='n'>Oldest tool data</th></tr></thead>"
+            f"<tbody>{rows}</tbody></table></details>")
+
+
+def write_site(results, out, changes=None, scan=None):
     os.makedirs(f"{out}/s", exist_ok=True)
     os.makedirs(f"{out}/d", exist_ok=True)
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d")
@@ -782,6 +797,7 @@ def write_site(results, out, changes=None):
         fh.write(page("MCP rug-pull radar: tool changes across every public MCP server",
                       "<div class='hero'><span class='eye'>Updated daily</span><h1>Rug-pull radar</h1><p class='lede'>Every remote MCP server that lists its tools publicly is fingerprinted daily. "
                       "When a tool's description or input schema changes after you trusted it, it shows up here. Last 14 days.</p></div>"
+                      + fresh_html(scan) +
                       "<div id='c'><p class='mut'>Loading…</p></div>"
                       "<script>const EX=" + json.dumps(EXPLAIN).replace("</", "<\\/") + ";" + CHANGES_JS + "</script>",
                       "Daily feed of MCP tool changes across every server in the official registry.", path="/changes"))
@@ -891,7 +907,7 @@ def write_site(results, out, changes=None):
             "downloadUrl": "https://pypi.org/project/mcpwatch-io/", "license": "https://www.apache.org/licenses/LICENSE-2.0",
             "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "sameAs": [GH]}))
     with open(f"{out}/stats.json", "w", encoding="utf-8") as fh:
-        json.dump({"generated": now, "servers": len(results), "grades": counts, "open": open_n,
+        json.dump({"generated": now, "servers": len(results), "grades": counts, "open": open_n, "scan": scan,
                    "rules": {k: sum(x["rule"] == k for r in results for x in r["findings"]) for k in
                              sorted({x["rule"] for r in results for x in r["findings"]})}}, fh)
     # every server has a crawlable page now (static or api/s.js): sitemap index over files of at most 45,000 URLs
@@ -908,6 +924,87 @@ def write_site(results, out, changes=None):
         fh.write(f"User-agent: *\nAllow: /\nSitemap: {BASE}/sitemap.xml\n")
 
 
+def host_of(s):
+    """Hostname of the remote that assess probes (the first by sorted URL); "" when there is none."""
+    rem = s.get("remotes") if isinstance(s.get("remotes"), list) else []  # registry data is untrusted
+    urls = sorted(str(r.get("url", "")) for r in rem if isinstance(r, dict))
+    try:
+        return (urlsplit(urls[0]).hostname or "").lower() if urls else ""
+    except ValueError:
+        return ""
+
+
+def run_pool(items, fn, host, workers=48, per_host=PER_HOST):
+    """fn over items in order, at most per_host at a time per host(item). Work-conserving: a worker never waits behind
+    a busy host; it takes the next item whose host has a free slot. A busy host's items are parked and the host's
+    next item goes back to the front of the queue as each of its probes finishes. Host "" is unlimited."""
+    import collections
+    queue, parked, busy = collections.deque(range(len(items))), {}, {}
+    results, left, cond, errors = [None] * len(items), [len(items)], threading.Condition(), []
+
+    def take():
+        with cond:
+            while True:
+                while queue:
+                    i = queue.popleft()
+                    h = host(items[i])
+                    if h and busy.get(h, 0) >= per_host:
+                        parked.setdefault(h, collections.deque()).append(i)
+                        continue
+                    busy[h] = busy.get(h, 0) + 1
+                    return i, h
+                if not left[0] or errors:
+                    return None, None
+                cond.wait()  # everything left is parked behind a busy host, or in flight
+
+    def worker():
+        while True:
+            i, h = take()
+            if i is None:
+                return
+            try:
+                results[i] = fn(items[i])
+            except BaseException as e:  # re-raised in the caller once the workers stop
+                errors.append(e)
+            with cond:
+                busy[h] -= 1
+                left[0] -= 1
+                if parked.get(h):
+                    queue.appendleft(parked[h].popleft())
+                cond.notify_all()
+    threads = [threading.Thread(target=worker, daemon=True) for _ in range(workers)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    if errors:
+        raise errors[0]
+    return results
+
+
+def freshness(servers, results, today, probe_s, over):
+    """Per host with 20+ servers: how old its stalest tool data is. Servers never read live (auth, down) don't count."""
+    hosts = {}
+    for s, r in zip(servers, results):
+        h, vd = host_of(s), r.get("verified")
+        if not h:
+            continue
+        e = hosts.setdefault(h, {"host": h, "servers": 0, "oldest": None})
+        e["servers"] += 1
+        if isinstance(vd, str) and (e["oldest"] is None or vd < e["oldest"]):
+            e["oldest"] = vd
+    d0 = datetime.strptime(today, "%Y-%m-%d")
+    rows = []
+    for e in hosts.values():
+        if e["servers"] >= 20 and e["oldest"]:
+            e["age_days"] = (d0 - datetime.strptime(e["oldest"], "%Y-%m-%d")).days
+            e["over_budget"] = e["host"] in over
+            rows.append(e)
+    rows.sort(key=lambda e: (-e["age_days"], -e["servers"]))
+    return {"date": today, "probe_seconds": round(probe_s), "hosts_over_budget": len(over),
+            "max_age_days": max((e["age_days"] for e in rows), default=0), "hosts": rows[:25]}
+
+
 def probe_order(servers, prev, today):
     """Shuffle by date, then within each host put the least recently verified servers (never verified first) into
     that host's slots. Hosts stay spread through the run, and a host over its budget probes the servers it skipped
@@ -917,13 +1014,7 @@ def probe_order(servers, prev, today):
     random.Random(today).shuffle(servers)
     by_host = {}
     for i, s in enumerate(servers):
-        rem = s.get("remotes") if isinstance(s.get("remotes"), list) else []  # registry data is untrusted
-        urls = sorted(str(r.get("url", "")) for r in rem if isinstance(r, dict))  # same first remote that assess probes
-        try:
-            host = (urlsplit(urls[0]).hostname or "").lower() if urls else ""
-        except ValueError:
-            host = ""
-        by_host.setdefault(host, []).append(i)
+        by_host.setdefault(host_of(s), []).append(i)
     out = list(servers)
     for host, idx in by_host.items():
         if host:
@@ -1071,7 +1162,12 @@ def render_only(src, out):
         for it in day["items"]:
             if "notable" not in it:
                 it["notable"] = notable_reasons(it.get("changes", []), it.get("new_text", {}))
-    write_site(results, out, changes)
+    try:
+        with open(os.path.join(src, "stats.json"), encoding="utf-8") as fh:
+            scan = json.load(fh).get("scan")  # only a probing run measures it: keep the published one
+    except (OSError, ValueError, AttributeError):
+        scan = None
+    write_site(results, out, changes, scan)
     shutil.rmtree(os.path.join(out, "m"), ignore_errors=True)  # lookup keys aren't in d/: keep the published ones
     shutil.copytree(os.path.join(src, "m"), os.path.join(out, "m"))
     if os.path.exists(os.path.join(src, "digests.jsonl")):  # only a probing run can write it
@@ -1106,11 +1202,11 @@ def main(argv=None):
         if done[0] % 5000 == 0:
             print(f"probed {done[0]}/{len(servers)} in {time.monotonic() - t0:.0f}s", file=sys.stderr, flush=True)
         return r
-    with ThreadPoolExecutor(48) as ex:
-        results = list(ex.map(one, servers))
+    results = run_pool(servers, one, host_of)
     faulthandler.cancel_dump_traceback_later()
+    probe_s = time.monotonic() - t0
     over = sorted(h for h, t in _host_used.items() if t >= HOST_BUDGET)
-    print(f"probe phase {time.monotonic() - t0:.0f}s; hosts over budget (rest not probed): {over}", file=sys.stderr)
+    print(f"probe phase {probe_s:.0f}s; hosts over budget (rest not probed): {over}", file=sys.stderr)
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     old_text = {}
     if a.text_prev and os.path.exists(a.text_prev):
@@ -1136,7 +1232,8 @@ def main(argv=None):
             with open(f"{a.history}/{f}", encoding="utf-8") as fh:
                 changes.append({"date": f[:10], "items": json.load(fh)})
     print(f"changes: {len(items)} server(s) changed since last run", file=sys.stderr)
-    write_site(results, a.out, changes)
+    scan = freshness(servers, results, today, probe_s, over) if not a.no_probe else None  # after carry-forward of vd
+    write_site(results, a.out, changes, scan)
     if not a.no_probe:
         write_digests(results, a.out)
     print(f"indexed {len(results)} servers into {a.out}/", file=sys.stderr)

@@ -49,6 +49,13 @@ shuffled daily, and within each host the least recently verified servers go firs
 its M servers a run refreshes all of them every ceil(M/N) runs. `mcpwatch check --max-stale` lets you decide how old
 is too old.
 
+Workers pull work: a worker never waits for a busy host's slot, it takes the next server whose host has one free. A
+slow host holds at most its 2 slots, so several slow hosts in one run don't hold up the rest.
+
+Each run records how old the data is, in `stats.json` under `scan`: the probe phase in seconds, the number of hosts
+over budget, and for each host with 20 or more servers the oldest **tools verified** date among its servers
+(`age_days`). The rug-pull radar shows the stalest hosts under "Freshness".
+
 ### What is sent
 
 Exactly three JSON-RPC messages, in order, over Streamable HTTP (POST):

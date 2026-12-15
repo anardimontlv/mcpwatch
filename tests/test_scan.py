@@ -357,6 +357,42 @@ class ProbeEtiquetteTest(unittest.TestCase):
         self.assertEqual(len(set(seen[:18])), 18)  # no repeats until every server had a turn
         self.assertEqual(len(set(seen)), 20)  # 4 days x 6 covers all 20, none left to luck
 
+    def test_pool_never_parks_workers_behind_slow_hosts(self):
+        from mcpwatch import index
+        # 3 slow hosts at the front of the queue, 12 servers each at 0.1 s; 40 fast hosts behind them; 8 workers
+        items = [("slow%d" % (i % 3), 0.1) for i in range(36)] + [("f%d" % i, 0) for i in range(40)] + [("", 0)] * 5
+        lock, inflight, peak, fast_done = threading.Lock(), {}, {}, []
+        t0 = time.monotonic()
+
+        def fn(it):
+            h, d = it
+            with lock:
+                inflight[h] = inflight.get(h, 0) + 1
+                peak[h] = max(peak.get(h, 0), inflight[h])
+            time.sleep(d)
+            with lock:
+                inflight[h] -= 1
+                if h.startswith("f"):
+                    fast_done.append(time.monotonic() - t0)
+            return h
+        out = index.run_pool(items, fn, lambda it: it[0], workers=8, per_host=2)
+        self.assertEqual(out, [h for h, _ in items])  # results in input order
+        self.assertTrue(all(peak[h] <= 2 for h in peak if h))  # per-host cap holds
+        self.assertLess(max(fast_done), 0.3)  # blocking workers would wait ~0.6 s; 6 slots go to the slow hosts, 2 workers clear the fast ones meanwhile
+        with self.assertRaises(ZeroDivisionError):  # errors surface in the caller
+            index.run_pool([1, 0, 2], lambda x: 1 / x, lambda x: "", workers=2)
+
+    def test_freshness_reports_oldest_tool_data_per_host(self):
+        from mcpwatch import index
+        servers = [{"name": f"a{i}", "remotes": [{"url": f"https://big.example/s{i}"}]} for i in range(25)]
+        servers += [{"name": "small", "remotes": [{"url": "https://small.example/"}]}]
+        results = [{"verified": "2026-12-15"}] * 23 + [{"verified": "2026-12-10"}, {"verified": None}, {"verified": "2026-12-01"}]
+        f = index.freshness(servers, results, "2026-12-15", 1652.4, ["big.example"])
+        self.assertEqual(f["hosts"], [{"host": "big.example", "servers": 25, "oldest": "2026-12-10", "age_days": 5, "over_budget": True}])
+        self.assertEqual((f["max_age_days"], f["probe_seconds"], f["hosts_over_budget"]), (5, 1652, 1))
+        self.assertIn("big.example", index.fresh_html(f))
+        self.assertEqual(index.fresh_html(None), "")
+
     def test_robots_disallowed_server_not_probed_or_penalised(self):
         from unittest import mock
         from mcpwatch import index
