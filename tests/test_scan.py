@@ -338,6 +338,25 @@ class ProbeEtiquetteTest(unittest.TestCase):
         self.assertEqual(got, ["down", "skipped", "skipped"])  # one probe spends the budget; the rest keep yesterday's data
         self.assertEqual(len(calls), 2)  # every host has its own budget
 
+    def test_slow_host_rotates_through_all_its_servers(self):
+        from mcpwatch import index
+        # 20 servers on one host that only gets through 6 a day, mixed with 30 servers on their own hosts
+        servers = [{"name": f"io.x/slow{i}", "remotes": [{"url": f"https://slow.example/s{i}"}]} for i in range(20)]
+        servers += [{"name": f"io.x/fast{i}", "remotes": [{"url": f"https://f{i}.example/mcp"}]} for i in range(30)]
+        servers += [{"name": "io.x/bad", "remotes": [{"url": "https://[::1/x"}]}, {"name": "io.x/local"}]  # untrusted data
+        prev, seen = {}, []
+        for day in range(1, 5):
+            today = f"2026-12-{day:02d}"
+            order = index.probe_order(servers, prev, today)
+            self.assertEqual(sorted(s["name"] for s in order), sorted(s["name"] for s in servers))
+            slow = [i for i, s in enumerate(order) if s["name"].startswith("io.x/slow")]
+            self.assertGreater(slow[-1] - slow[0], 20)  # the host's servers stay spread through the run
+            for i in slow[:6]:  # the budget runs out after 6
+                seen.append(order[i]["name"])
+                prev[index.slug(order[i]["name"])] = {"vd": today}
+        self.assertEqual(len(set(seen[:18])), 18)  # no repeats until every server had a turn
+        self.assertEqual(len(set(seen)), 20)  # 4 days x 6 covers all 20, none left to luck
+
     def test_robots_disallowed_server_not_probed_or_penalised(self):
         from unittest import mock
         from mcpwatch import index

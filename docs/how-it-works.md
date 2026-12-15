@@ -39,6 +39,16 @@ If it disallows the MCP endpoint's path, the endpoint is not contacted and its p
 A 4xx answer means no rules; a 5xx, a network error, a redirect loop or a redirect to a non-public address means
 "disallow everything" for that run. Skipping never lowers a grade.
 
+### Limits per host
+
+At most 2 connections at a time go to one hostname. Each hostname also gets a budget of 1,800 probe-seconds per run,
+summed over its probes (2 parallel probes of 10 s use 20 s). Once a host has used it, its remaining servers are
+"not probed" for that run: they keep their last grade and tools, and their **tools verified** date (`vd` in the data,
+shown on the server page) stays at the last day they were read live, so the record visibly ages. The run order is
+shuffled daily, and within each host the least recently verified servers go first, so a host that gets through N of
+its M servers a run refreshes all of them every ceil(M/N) runs. `mcpwatch check --max-stale` lets you decide how old
+is too old.
+
 ### What is sent
 
 Exactly three JSON-RPC messages, in order, over Streamable HTTP (POST):

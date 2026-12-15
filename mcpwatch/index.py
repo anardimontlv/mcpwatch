@@ -908,6 +908,30 @@ def write_site(results, out, changes=None):
         fh.write(f"User-agent: *\nAllow: /\nSitemap: {BASE}/sitemap.xml\n")
 
 
+def probe_order(servers, prev, today):
+    """Shuffle by date, then within each host put the least recently verified servers (never verified first) into
+    that host's slots. Hosts stay spread through the run, and a host over its budget probes the servers it skipped
+    yesterday before the ones it just probed: with N of M probed a day, all M refresh every ceil(M/N) days."""
+    import random
+    servers = list(servers)
+    random.Random(today).shuffle(servers)
+    by_host = {}
+    for i, s in enumerate(servers):
+        rem = s.get("remotes") if isinstance(s.get("remotes"), list) else []  # registry data is untrusted
+        urls = sorted(str(r.get("url", "")) for r in rem if isinstance(r, dict))  # same first remote that assess probes
+        try:
+            host = (urlsplit(urls[0]).hostname or "").lower() if urls else ""
+        except ValueError:
+            host = ""
+        by_host.setdefault(host, []).append(i)
+    out = list(servers)
+    for host, idx in by_host.items():
+        if host:
+            for i, s in zip(idx, sorted((servers[i] for i in idx), key=lambda s: str((prev.get(slug(s["name"])) or {}).get("vd") or ""))):
+                out[i] = s
+    return out
+
+
 def load_prev(d):
     prev = {}
     for f in os.listdir(d) if os.path.isdir(d) else []:
@@ -1070,8 +1094,8 @@ def main(argv=None):
         return render_only(a.render_from, a.out)
     servers = fetch_registry(a.limit)
     print(f"registry: {len(servers)} active servers", file=sys.stderr)
-    import random
-    random.Random(datetime.now(timezone.utc).strftime("%Y-%m-%d")).shuffle(servers)  # spread hosts; rotate budgets
+    prev = load_prev(a.prev) if a.prev else {}
+    servers = probe_order(servers, prev, datetime.now(timezone.utc).strftime("%Y-%m-%d"))
     import faulthandler
     faulthandler.dump_traceback_later(95 * 60)  # if a run nears the 120-min job limit, log where every thread is stuck
     t0, done = time.monotonic(), [0]
@@ -1087,7 +1111,6 @@ def main(argv=None):
     faulthandler.cancel_dump_traceback_later()
     over = sorted(h for h, t in _host_used.items() if t >= HOST_BUDGET)
     print(f"probe phase {time.monotonic() - t0:.0f}s; hosts over budget (rest not probed): {over}", file=sys.stderr)
-    prev = load_prev(a.prev) if a.prev else {}
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     old_text = {}
     if a.text_prev and os.path.exists(a.text_prev):
