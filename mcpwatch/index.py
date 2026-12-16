@@ -744,6 +744,9 @@ def fresh_html(scan):
                    f"<td class='n'>{e['unreachable']:,} ({days(e['unreachable_age_days'])})</td></tr>" for e in scan["hosts"][:10])
     table = ("<table><thead><tr><th>Host</th><th class='n'>Servers</th><th class='n'>Not probed (oldest)</th>"
              f"<th class='n'>Not answering (oldest)</th></tr></thead><tbody>{rows}</tbody></table>") if rows else ""
+    slow = ", ".join(f"{esc(e['host'])} {e['probe_seconds']:,} s" for e in scan.get("slowest", [])[:5])
+    if slow:
+        table += f"<p class='mut'>Most probe time this run (budget {scan.get('host_budget', HOST_BUDGET):,} s per host): {slow}.</p>"
     return (f"<details class='sm'><summary>Freshness: last scan {esc(scan['date'])}, {scan['probe_seconds'] // 60} min, "
             f"{scan['hosts_over_budget']} host(s) over time budget; oldest unprobed data {days(scan['max_unprobed_age_days'])}</summary>"
             "<p class='mut'>Not probed: the host used up its time budget, so these servers keep their last data; the least "
@@ -985,7 +988,7 @@ def run_pool(items, fn, host, workers=48, per_host=PER_HOST):
     return results
 
 
-def freshness(servers, results, today, probe_s, over):
+def freshness(servers, results, today, probe_s, over, used=None):
     """Per host with 20+ servers, two different kinds of old data: servers we did not probe this run (the host was
     over its time budget; bounded by least-recently-verified-first ordering) and servers we probed that no longer list
     tools (down or now behind auth; their last tool data is carried forward). Never-verified servers don't count."""
@@ -1007,7 +1010,10 @@ def freshness(servers, results, today, probe_s, over):
             if e["servers"] >= 20 and (e["unprobed"] or e["unreachable"])]
     rows.sort(key=lambda e: (-e["unprobed_age_days"], -e["unreachable_age_days"], -e["servers"]))
     return {"date": today, "probe_seconds": round(probe_s), "hosts_over_budget": len(over),
-            "max_unprobed_age_days": max((e["unprobed_age_days"] for e in rows), default=0), "hosts": rows[:25]}
+            "max_unprobed_age_days": max((e["unprobed_age_days"] for e in rows), default=0), "hosts": rows[:25],
+            # probe-seconds per host against HOST_BUDGET: shows a host slowing down before it stalls anything
+            "slowest": [{"host": h, "probe_seconds": round(t)} for h, t in sorted((used or {}).items(), key=lambda x: -x[1])[:10]],
+            "host_budget": HOST_BUDGET}
 
 
 def probe_order(servers, prev, today):
@@ -1237,7 +1243,7 @@ def main(argv=None):
             with open(f"{a.history}/{f}", encoding="utf-8") as fh:
                 changes.append({"date": f[:10], "items": json.load(fh)})
     print(f"changes: {len(items)} server(s) changed since last run", file=sys.stderr)
-    scan = freshness(servers, results, today, probe_s, over) if not a.no_probe else None  # after carry-forward of vd
+    scan = freshness(servers, results, today, probe_s, over, _host_used) if not a.no_probe else None  # after carry-forward of vd
     write_site(results, a.out, changes, scan)
     if not a.no_probe:
         write_digests(results, a.out)

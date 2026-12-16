@@ -388,13 +388,16 @@ class ProbeEtiquetteTest(unittest.TestCase):
         servers += [{"name": "small", "remotes": [{"url": "https://small.example/"}]}]
         results = ([{"verified": "2026-12-16"}] * 21 + [{"verified": "2026-12-13", "skipped": True}, {"verified": "2026-12-01"},
                    {"verified": None, "skipped": True}, {"verified": "2026-12-10"}] + [{"verified": "2026-11-01", "skipped": True}])
-        f = index.freshness(servers, results, "2026-12-16", 1611.4, ["big.example"])
+        f = index.freshness(servers, results, "2026-12-16", 1611.4, ["big.example"], {"a.example": 12.4, "big.example": 1800.2, "b.example": 300})
+        self.assertEqual(f["slowest"], [{"host": "big.example", "probe_seconds": 1800}, {"host": "b.example", "probe_seconds": 300},
+                                        {"host": "a.example", "probe_seconds": 12}])
         self.assertEqual(f["hosts"], [{"host": "big.example", "servers": 25, "unprobed": 1, "unprobed_age_days": 3,
                                        "unreachable": 2, "unreachable_age_days": 15, "over_budget": True}])
         self.assertEqual((f["max_unprobed_age_days"], f["probe_seconds"], f["hosts_over_budget"]), (3, 1611, 1))
         html = index.fresh_html(f)
         self.assertIn("big.example", html)
         self.assertIn("oldest unprobed data 3 days", html)
+        self.assertIn("big.example 1,800 s", html)
         self.assertEqual(index.fresh_html(None), "")
         self.assertEqual(index.fresh_html({"date": "2026-12-16", "probe_seconds": 1, "max_age_days": 16, "hosts": []}), "")  # old format
         from unittest import mock

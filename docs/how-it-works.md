@@ -56,8 +56,9 @@ Each run records how old the data is, in `stats.json` under `scan`: the probe ph
 over budget, and for each host with 20 or more servers two separate counts. `unprobed` is the number of servers not
 probed this run because the host was over budget, with the age of the oldest (`unprobed_age_days`, the number the
 ordering above keeps within ceil(M/N) days). `unreachable` is the number probed today that no longer list tools (down),
-whose last tool data is shown, with the age of the oldest (`unreachable_age_days`). The rug-pull radar shows the table
-under "Freshness".
+whose last tool data is shown, with the age of the oldest (`unreachable_age_days`). `slowest` lists the 10 hosts that
+used the most probe-seconds against the 1,800 s budget (`host_budget`), so a host slowing down shows before it stalls
+anything. The rug-pull radar shows all of this under "Freshness".
 
 ### What is sent
 
