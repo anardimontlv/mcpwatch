@@ -53,8 +53,11 @@ Workers pull work: a worker never waits for a busy host's slot, it takes the nex
 slow host holds at most its 2 slots, so several slow hosts in one run don't hold up the rest.
 
 Each run records how old the data is, in `stats.json` under `scan`: the probe phase in seconds, the number of hosts
-over budget, and for each host with 20 or more servers the oldest **tools verified** date among its servers
-(`age_days`). The rug-pull radar shows the stalest hosts under "Freshness".
+over budget, and for each host with 20 or more servers two separate counts. `unprobed` is the number of servers not
+probed this run because the host was over budget, with the age of the oldest (`unprobed_age_days`, the number the
+ordering above keeps within ceil(M/N) days). `unreachable` is the number probed today that no longer list tools (down),
+whose last tool data is shown, with the age of the oldest (`unreachable_age_days`). The rug-pull radar shows the table
+under "Freshness".
 
 ### What is sent
 

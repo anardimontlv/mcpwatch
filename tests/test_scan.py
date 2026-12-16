@@ -382,16 +382,26 @@ class ProbeEtiquetteTest(unittest.TestCase):
         with self.assertRaises(ZeroDivisionError):  # errors surface in the caller
             index.run_pool([1, 0, 2], lambda x: 1 / x, lambda x: "", workers=2)
 
-    def test_freshness_reports_oldest_tool_data_per_host(self):
+    def test_freshness_separates_unprobed_from_unreachable(self):
         from mcpwatch import index
         servers = [{"name": f"a{i}", "remotes": [{"url": f"https://big.example/s{i}"}]} for i in range(25)]
         servers += [{"name": "small", "remotes": [{"url": "https://small.example/"}]}]
-        results = [{"verified": "2026-12-15"}] * 23 + [{"verified": "2026-12-10"}, {"verified": None}, {"verified": "2026-12-01"}]
-        f = index.freshness(servers, results, "2026-12-15", 1652.4, ["big.example"])
-        self.assertEqual(f["hosts"], [{"host": "big.example", "servers": 25, "oldest": "2026-12-10", "age_days": 5, "over_budget": True}])
-        self.assertEqual((f["max_age_days"], f["probe_seconds"], f["hosts_over_budget"]), (5, 1652, 1))
-        self.assertIn("big.example", index.fresh_html(f))
+        results = ([{"verified": "2026-12-16"}] * 21 + [{"verified": "2026-12-13", "skipped": True}, {"verified": "2026-12-01"},
+                   {"verified": None, "skipped": True}, {"verified": "2026-12-10"}] + [{"verified": "2026-11-01", "skipped": True}])
+        f = index.freshness(servers, results, "2026-12-16", 1611.4, ["big.example"])
+        self.assertEqual(f["hosts"], [{"host": "big.example", "servers": 25, "unprobed": 1, "unprobed_age_days": 3,
+                                       "unreachable": 2, "unreachable_age_days": 15, "over_budget": True}])
+        self.assertEqual((f["max_unprobed_age_days"], f["probe_seconds"], f["hosts_over_budget"]), (3, 1611, 1))
+        html = index.fresh_html(f)
+        self.assertIn("big.example", html)
+        self.assertIn("oldest unprobed data 3 days", html)
         self.assertEqual(index.fresh_html(None), "")
+        self.assertEqual(index.fresh_html({"date": "2026-12-16", "probe_seconds": 1, "max_age_days": 16, "hosts": []}), "")  # old format
+        from unittest import mock
+        with mock.patch.object(index, "public_host", lambda u: True), mock.patch.object(index, "robots_allowed", lambda u: True), \
+                mock.patch.dict(index._host_used, {"spent.example": index.HOST_BUDGET}):
+            r = index.assess({"name": "io.x/spent", "remotes": [{"url": "https://spent.example/mcp"}]})
+        self.assertTrue(r["skipped"])  # over budget: flagged, so its old data counts as unprobed, not unreachable
 
     def test_robots_disallowed_server_not_probed_or_penalised(self):
         from unittest import mock

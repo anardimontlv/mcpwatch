@@ -366,6 +366,7 @@ def assess(s, do_probe=True):
     name, findings, notes, tools = str(s.get("name") or "unnamed"), [], [], []
     tsd = None  # mcp-tool-set-digest/1 of the fingerprinted endpoint's complete tool list (published in digests.jsonl)
     auth = "none"  # none: no probeable remote; open/auth/down: first definitive probe result wins
+    skipped = False  # a remote was left unprobed because its host used up its time budget
     # sorted: registry order can change between runs and must not change which endpoints/tools we fingerprint
     for r in sorted(lst(s.get("remotes")), key=lambda r: str(r.get("url", "")))[:3]:  # cap per-server probe work
         url = r.get("url") if isinstance(r.get("url"), str) else ""
@@ -379,6 +380,7 @@ def assess(s, do_probe=True):
             notes.append(f"{safe_url(url)}: not probed (owner opt-out)")
         elif do_probe and "{" not in url and url.startswith("http"):
             status, t, complete = probe(url)
+            skipped = skipped or status == "skipped"
             if status in ("robots", "skipped"):
                 why = "robots.txt" if status == "robots" else "this host stalled other probes in this run"
                 notes.append(f"{safe_url(url)}: not probed ({why})")
@@ -412,7 +414,7 @@ def assess(s, do_probe=True):
             "repo": str(repo.get("url", "")), "score": pts, "grade": grade, "findings": uniq,
             "notes": notes, "tools": [str(t.get("name", "?")) for t in lst(tools)][:100],
             "auth": auth, "fp": fingerprints(lst(tools)) if auth == "open" else None, "pk": pk,
-            "verified": datetime.now(timezone.utc).strftime("%Y-%m-%d") if auth == "open" else None,
+            "verified": datetime.now(timezone.utc).strftime("%Y-%m-%d") if auth == "open" else None, "skipped": skipped,
             "keys": registry_keys(s), "tsd": tsd, "tool_text": {str(t.get("name", "?")): str(t.get("description", ""))[:4000] for t in lst(tools)}}
 
 
@@ -733,19 +735,20 @@ syncChips();if(G)run();
 
 
 def fresh_html(scan):
-    """How stale the radar can be: the last scan's length and, per large host, the age of its oldest tool data."""
-    if not scan or not scan.get("hosts"):
+    """How old the radar's data can be: the last scan's length, and per large host what wasn't read live today."""
+    if not scan or "max_unprobed_age_days" not in scan:  # stats.json from before the unprobed/unreachable split
         return ""
-    rows = "".join(f"<tr><td class='wrap'>{esc(e['host'])}</td><td class='n'>{e['servers']:,}</td><td class='n'>"
-                   f"{'today' if not e['age_days'] else str(e['age_days']) + (' day' if e['age_days'] == 1 else ' days')}"
-                   f"{' (over time budget)' if e.get('over_budget') else ''}</td></tr>" for e in scan["hosts"][:10])
-    return (f"<details class='sm'><summary>Freshness: last scan {esc(scan['date'])}, {scan['probe_seconds'] // 60} min; "
-            f"oldest tool data on a large host is {scan['max_age_days']} day(s) old</summary>"
-            "<p class='mut'>Each host gets 2 connections and a time budget per run. A host over budget is checked least "
-            "recently verified first, so every server on it is re-read within a few runs. "
-            "<a href='/probe'>How the index checks servers</a></p>"
-            "<table><thead><tr><th>Host</th><th class='n'>Servers</th><th class='n'>Oldest tool data</th></tr></thead>"
-            f"<tbody>{rows}</tbody></table></details>")
+    days = lambda n: "-" if not n else f"{n} day" + ("s" if n != 1 else "")
+    rows = "".join(f"<tr><td class='wrap'>{esc(e['host'])}</td><td class='n'>{e['servers']:,}</td>"
+                   f"<td class='n'>{e['unprobed']:,} ({days(e['unprobed_age_days'])})</td>"
+                   f"<td class='n'>{e['unreachable']:,} ({days(e['unreachable_age_days'])})</td></tr>" for e in scan["hosts"][:10])
+    table = ("<table><thead><tr><th>Host</th><th class='n'>Servers</th><th class='n'>Not probed (oldest)</th>"
+             f"<th class='n'>Not answering (oldest)</th></tr></thead><tbody>{rows}</tbody></table>") if rows else ""
+    return (f"<details class='sm'><summary>Freshness: last scan {esc(scan['date'])}, {scan['probe_seconds'] // 60} min, "
+            f"{scan['hosts_over_budget']} host(s) over time budget; oldest unprobed data {days(scan['max_unprobed_age_days'])}</summary>"
+            "<p class='mut'>Not probed: the host used up its time budget, so these servers keep their last data; the least "
+            "recently verified go first next run. Not answering: probed today but down or no longer listing tools, so their "
+            "last tool data is shown. <a href='/probe'>How the index checks servers</a></p>" + table + "</details>")
 
 
 def write_site(results, out, changes=None, scan=None):
@@ -983,26 +986,28 @@ def run_pool(items, fn, host, workers=48, per_host=PER_HOST):
 
 
 def freshness(servers, results, today, probe_s, over):
-    """Per host with 20+ servers: how old its stalest tool data is. Servers never read live (auth, down) don't count."""
-    hosts = {}
+    """Per host with 20+ servers, two different kinds of old data: servers we did not probe this run (the host was
+    over its time budget; bounded by least-recently-verified-first ordering) and servers we probed that no longer list
+    tools (down or now behind auth; their last tool data is carried forward). Never-verified servers don't count."""
+    d0, hosts = datetime.strptime(today, "%Y-%m-%d"), {}
+    age = lambda vd: (d0 - datetime.strptime(vd, "%Y-%m-%d")).days
     for s, r in zip(servers, results):
         h, vd = host_of(s), r.get("verified")
         if not h:
             continue
-        e = hosts.setdefault(h, {"host": h, "servers": 0, "oldest": None})
+        e = hosts.setdefault(h, {"host": h, "servers": 0, "unprobed": 0, "unprobed_age_days": 0,
+                                 "unreachable": 0, "unreachable_age_days": 0})
         e["servers"] += 1
-        if isinstance(vd, str) and (e["oldest"] is None or vd < e["oldest"]):
-            e["oldest"] = vd
-    d0 = datetime.strptime(today, "%Y-%m-%d")
-    rows = []
-    for e in hosts.values():
-        if e["servers"] >= 20 and e["oldest"]:
-            e["age_days"] = (d0 - datetime.strptime(e["oldest"], "%Y-%m-%d")).days
-            e["over_budget"] = e["host"] in over
-            rows.append(e)
-    rows.sort(key=lambda e: (-e["age_days"], -e["servers"]))
+        if not (isinstance(vd, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", vd)) or vd >= today:
+            continue
+        k = "unprobed" if r.get("skipped") else "unreachable"
+        e[k] += 1
+        e[k + "_age_days"] = max(e[k + "_age_days"], age(vd))
+    rows = [dict(e, over_budget=e["host"] in over) for e in hosts.values()
+            if e["servers"] >= 20 and (e["unprobed"] or e["unreachable"])]
+    rows.sort(key=lambda e: (-e["unprobed_age_days"], -e["unreachable_age_days"], -e["servers"]))
     return {"date": today, "probe_seconds": round(probe_s), "hosts_over_budget": len(over),
-            "max_age_days": max((e["age_days"] for e in rows), default=0), "hosts": rows[:25]}
+            "max_unprobed_age_days": max((e["unprobed_age_days"] for e in rows), default=0), "hosts": rows[:25]}
 
 
 def probe_order(servers, prev, today):
