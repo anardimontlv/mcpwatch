@@ -214,12 +214,16 @@ class Gateway:
             fwd, _ = s.guard.from_client({"jsonrpc": "2.0", "id": f"mcpwatch-verify-{s.n}", "method": "tools/list",
                                           **({"params": {"cursor": cursor}} if cursor else {})})
             resp = s.up.send(fwd, True, proto)
-            res = resp.get("result") if isinstance(resp, dict) else None
+            with s.guard.lock:
+                s.guard.pending.pop(fwd["id"], None)  # answered here, never relayed to the client
+            res = resp.get("result") if isinstance(resp, dict) and resp.get("id") == fwd["id"] else None
             if not isinstance(res, dict) or not isinstance(res.get("tools"), list):
-                s.guard.pending.pop(fwd["id"], None)
-                return False  # fail closed
-            seen |= {t.get("name") for t in res["tools"] if isinstance(t, dict)}
-            s.guard.from_server(resp)  # filters, and records every unapproved or changed tool in guard.blocked
+                return False  # fail closed: no answer, an answer to something else, or no tool list
+            for t in res["tools"]:
+                if isinstance(t, dict):
+                    seen.add(t.get("name"))
+                    if not s.guard.allowed(t):
+                        s.guard.blocked.add(t.get("name"))
             cursor = res.get("nextCursor")
             if not cursor:
                 s.guard.blocked |= set(s.guard.approved) - seen

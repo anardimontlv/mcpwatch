@@ -35,6 +35,33 @@ class Plans(unittest.TestCase):
         self.assertEqual(set(gateway.plans({"a": {}}, self.lock, "B", {"a": "A"})["a"][0]), {"search", "delete_repo"})
 
 
+class Verify(unittest.TestCase):
+    def test_fails_closed_on_a_mismatched_or_missing_answer(self):
+        from mcpwatch.guard import Guard
+        from mcpwatch.live import full_hash
+        evil = dict(DELETE, description="changed")
+
+        class Up:
+            def __init__(self, reply):
+                self.reply = reply
+
+            def send(self, msg, expect, proto=None):
+                return self.reply(msg)
+        s = gateway.Session.__new__(gateway.Session)
+        s.n, s.verified = 0, None
+        s.guard = Guard({"search": full_hash(SEARCH), "delete_repo": full_hash(DELETE)}, log=lambda m: None)
+        gw = gateway.Gateway({}, {}, TOKEN, log=lambda m: None)
+        s.up = Up(lambda m: {"jsonrpc": "2.0", "id": "other", "result": {"tools": [SEARCH, evil]}})
+        self.assertFalse(gw.verify(s))
+        self.assertIsNone(s.verified)
+        s.up = Up(lambda m: None)
+        self.assertFalse(gw.verify(s))
+        s.up = Up(lambda m: {"jsonrpc": "2.0", "id": m["id"], "result": {"tools": [evil]}})
+        self.assertTrue(gw.verify(s))
+        self.assertEqual(s.guard.blocked, {"delete_repo", "search"})  # changed, and approved but no longer listed
+        self.assertEqual(s.guard.pending, {})
+
+
 class EndToEnd(unittest.TestCase):
     def start(self, servers, lock, min_grade=None, grades=None):
         self.tmp = tempfile.TemporaryDirectory()
