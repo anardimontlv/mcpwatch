@@ -882,6 +882,7 @@ def write_site(results, out, changes=None, scan=None):
               f"plain HTTP, missing login and poisoned tool text, and records every change to their tools.</p>")
     body = (f"<section class='hero'><span class='eye'>MCP server security, checked daily</span><h1>Check an MCP server before your agent connects to it.</h1>"
             + recent +
+            f"<p><strong>The grade tells you how it looked; the lock tells you when it changed.</strong></p>"
             f"<div class='cta'><a class='btn pri' href='/#lookup'>Look up a server</a><a class='btn' href='/scan'>Scan your config</a>"
             f"<a class='btn' href='/changes'>Today's changes →</a></div>"
             f"<ul class='trust'><li>Read-only checks</li><li>Never runs third-party code</li><li>Nothing leaves your machine</li>"

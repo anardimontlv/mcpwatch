@@ -10,6 +10,8 @@ MCP servers can quietly rewrite a tool's description after you approved it (a "r
 read by your agent as instructions. mcpwatch checks every server in the official MCP registry daily, fingerprints
 the tools of every publicly reachable remote server, grades each server, and fails your CI when something you pinned drifts.
 
+**The grade tells you how it looked; the lock tells you when it changed.**
+
 - **Static and read-only.** It never runs third-party server code and never calls a tool.
 - **Private by default.** Your config never leaves your machine; the CLI only downloads public index files.
 - **Zero dependencies.** Python 3.10+ standard library.
