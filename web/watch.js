@@ -193,7 +193,7 @@
     const stamp = new Date().toISOString(), day = stamp.slice(0, 10);
     if (fmt === "json") {
       download("mcpwatch-audit-" + day + ".json", "application/json", JSON.stringify({ generated_at: stamp, account: last.email, plan: last.plan,
-        source: location.origin, note: "Grades are automated signals, not audits.", servers: rows }, null, 2));
+        source: location.origin, note: "Grades are automated signals, not audits.", servers: rows, sources: sourceRows(last) }, null, 2));
     } else {
       const head = ["server_id", "name", "title", "page", "watched_since", "grade", "score", "auth", "last_verified", "findings", "high_findings", "changes_recent", "notable_recent"];
       const lines = [head.join(",")].concat(rows.map((r) => [r.id, r.name, r.title, r.page, r.watched_since, r.grade, r.score, r.auth, r.last_verified,
@@ -203,6 +203,22 @@
     }
     msg("Export downloaded: " + rows.length + " server" + (rows.length === 1 ? "" : "s") + ".");
   }
+  // repos (CI) and devices (`report --local`) in the org view: one row per server each one reported, with its violations
+  function sourceRows(d) {
+    return (d.repos || []).map((r) => ({ source: r.repo, kind: String(r.repo).startsWith("device:") ? "device" : "repo", reported_at: r.reported_at,
+      servers: (r.servers || []).map((x) => ({ server: x.server, id: x.slug, grade: x.grade, auth: x.auth, rules: x.rules || [],
+        violations: (r.violations || []).filter((v) => v.server === x.server).map((v) => v.rule) })) }));
+  }
+  function exportSources() {
+    if (!last) return;
+    const src = sourceRows(last), day = new Date().toISOString().slice(0, 10);
+    const head = ["source", "kind", "reported_at", "server", "server_id", "grade", "auth", "rules", "violations"];
+    const lines = [head.join(",")].concat(src.flatMap((r) => r.servers.map((x) => [r.source, r.kind, r.reported_at, x.server, x.id, x.grade, x.auth,
+      x.rules.join(" "), x.violations.join(" ")].map(cell).join(","))));
+    download("mcpwatch-org-" + day + ".csv", "text/csv", lines.join("\r\n") + "\r\n");
+    msg("Export downloaded: " + src.length + " repo(s) and device(s).");
+  }
+  $("w-exp-src").addEventListener("click", exportSources);
   $("w-exp-csv").addEventListener("click", () => exportAudit("csv"));
   $("w-exp-json").addEventListener("click", () => exportAudit("json"));
 

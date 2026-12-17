@@ -282,3 +282,31 @@ class Report(unittest.TestCase):
                 self.assertEqual(watch.main(["report", cfg, "--repo", "a/b"]), 1)
             self.assertEqual(sent, [("a/b", "k" * 43)])
             self.assertIn("[POLICY] private server 1: no_plain_http", out.getvalue())
+
+    def test_report_local_reads_every_client_config_on_the_machine(self):
+        import io
+        from contextlib import redirect_stderr, redirect_stdout
+        from unittest import mock
+        from mcpwatch import watch
+        with tempfile.TemporaryDirectory() as home:
+            w = lambda rel, obj: (os.makedirs(os.path.dirname(os.path.join(home, rel)), exist_ok=True), json.dump(obj, open(os.path.join(home, rel), "w")))
+            gh = {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-github@1.0.0"]}
+            w(".claude.json", {"mcpServers": {"gh": gh}, "projects": {"/a": {"mcpServers": {"gh": gh, "db": {"url": "http://10.0.0.1/mcp"}}}, "/b": "junk"}})
+            w(".cursor/mcp.json", {"mcpServers": {"gh": {"url": "https://api.example/mcp"}}})
+            w("Library/Application Support/Claude/claude_desktop_config.json", {"mcpServers": {"fs": {"command": "npx", "args": ["fs"]}}})
+            w(".config/Code/User/mcp.json", {"servers": {"x": {"type": "http", "url": "https://x.example/mcp"}}})
+            w(".codeium/windsurf/mcp_config.json", "not an object")
+            with mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": "", "APPDATA": ""}):
+                found = watch.local_configs(home)
+            self.assertEqual(sorted(found), ["claude-code:db", "claude-code:gh", "claude-desktop:fs", "cursor:gh", "vscode:x"])
+            sent = []
+            fake = lambda repo, payload, key, device=None: sent.append((repo, device, payload)) or {"servers": len(payload), "repo": "device:" + device, "violations": []}
+            with mock.patch.object(watch, "local_configs", lambda: found), mock.patch.object(watch, "snapshot", lambda s: {n: {"slug": None} for n in s}), \
+                 mock.patch.object(watch, "send_report", fake), mock.patch.dict(os.environ, {"MCPWATCH_REPORT_KEY": "k" * 43}), redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(watch.main(["report", "--local", "--device", "amir's laptop"]), 0)
+            self.assertEqual(sent[0][1], "amir-s-laptop")
+            self.assertEqual(len(sent[0][2]), 5)
+            self.assertTrue(all(set(x) == {"slug", "rules"} for x in sent[0][2]))  # ids and rule codes only, never names or URLs
+            self.assertIn("for device:amir-s-laptop", out.getvalue())
+            with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                watch.main(["lock", "--local"])

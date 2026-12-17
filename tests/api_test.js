@@ -536,6 +536,11 @@ test("org view: report key, policy, report from CI with violations, repo list; k
     [KNOWN[0] + ":min_grade", "private server 1:indexed_only", "private server 1:no_plain_http", "private server 1:require_pinned"]);
   assert.equal((await send({ servers: [{ slug: null, name: "x", url: "http://10.0.0.1", rules: ["evil"] }] })).status, 400);
   assert.equal((await call(report, { body: { key: k1, repo: "../etc", servers: [] } })).status, 400);
+  const dev = await call(report, { body: { key: k1, device: "amir-mbp", servers: [{ slug: null, rules: ["MW001"] }] } });
+  assert.equal(dev.status, 200);
+  assert.equal(dev.json.repo, "device:amir-mbp");
+  for (const bad of ["../x", "a b", "", "x".repeat(65), 7]) assert.equal((await call(report, { body: { key: k1, device: bad, servers: [] } })).status, 400);
+  await op({ action: "remove_repo", repo: "device:amir-mbp" });
   const l = await op({ action: "list" });
   assert.equal(l.json.repos.length, 1);
   assert.equal(l.json.repos[0].repo, "acme/app");

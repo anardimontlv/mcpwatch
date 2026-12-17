@@ -19,7 +19,7 @@
 <label><input type="checkbox" data-pol="indexed_only"> Only servers listed in the public MCP registry</label><br>
 <label>Minimum grade <select id="w-pol-grade"><option value="">any</option><option>A</option><option>B</option><option>C</option><option>D</option></select></label></p>
 <p class="cta"><button type="button" class="btn" id="w-pol-save">Save policy</button></p></fieldset>
-<h3 class="sm" style="font-weight:600">Repos</h3><ul id="w-repos" class="feed"></ul>
+<h3 class="sm" style="font-weight:600">Repos and devices</h3><ul id="w-repos" class="feed"></ul>
 <h3 class="sm" style="font-weight:600">Connect CI</h3>
 <p class="mut sm">Create a report key, save it as the <code>MCPWATCH_REPORT_KEY</code> secret in each repo (or your GitHub organization), and add this step after checkout:</p>
 <pre class="sm" style="overflow-x:auto;white-space:pre">- run: pipx run --spec mcpwatch-io==0.3.0 mcpwatch report .mcp.json
@@ -27,8 +27,8 @@
     MCPWATCH_REPORT_KEY: ${{ secrets.MCPWATCH_REPORT_KEY }}
     GITHUB_REPOSITORY: ${{ github.repository }}</pre>
 <p class="cta"><button type="button" class="btn" id="w-key">Create report key</button></p><p id="w-key-out" class="sm wrap" hidden></p></section>
-<section class="card" id="w-export" hidden><h2>Audit export</h2><p class="mut sm">Evidence for security reviews: every server you watch, since when, its current grade, findings, auth and recent changes. Built in your browser from the public index.</p>
-<p class="cta"><button type="button" class="btn" id="w-exp-csv">Download CSV</button> <button type="button" class="btn" id="w-exp-json">Download JSON</button></p></section>
+<section class="card" id="w-export" hidden><h2>Audit export</h2><p class="mut sm">Evidence for security reviews: every server you watch, since when, its current grade, findings, auth and recent changes, plus every repo and device in your org view with its policy violations. Built in your browser.</p>
+<p class="cta"><button type="button" class="btn" id="w-exp-csv">Download CSV</button> <button type="button" class="btn" id="w-exp-json">Download JSON</button> <button type="button" class="btn" id="w-exp-src">Repos and devices (CSV)</button></p></section>
 <section class="card" id="w-slack"><h2>Slack alerts</h2><p id="w-slack-st" class="mut sm">Also post the daily digest to a Slack channel. In Slack, create an <a href="https://api.slack.com/messaging/webhooks">incoming webhook</a> and paste its URL.</p>
 <p><label for="w-slack-url" class="vh">Slack webhook URL</label><input id="w-slack-url" type="url" autocomplete="off" spellcheck="false" style="width:100%;min-height:48px;padding:0 16px;border:1px solid var(--line);border-radius:var(--r);background:var(--bg);color:var(--fg);font:inherit" placeholder="https://hooks.slack.com/services/…"></p>
 <p class="cta"><button type="button" class="btn" id="w-slack-save">Connect Slack</button> <button type="button" class="btn" id="w-slack-off" hidden>Disconnect</button></p></section>

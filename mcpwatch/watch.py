@@ -4,6 +4,8 @@
   python3 -m mcpwatch.watch lock  CONFIG.json [--lock mcpwatch.lock]   # pin today's tools
   python3 -m mcpwatch.watch check CONFIG.json [--lock mcpwatch.lock]   # exit 1 if anything drifted
   MCPWATCH_REPORT_KEY=... python3 -m mcpwatch.watch report CONFIG.json [--repo owner/name]   # Team org view + policy
+  MCPWATCH_REPORT_KEY=... mcpwatch report --local [--device LABEL]   # this machine's Claude/Cursor/VS Code servers
+  mcpwatch gateway CONFIG.json [--min-grade B]   # local HTTP gateway: credentials, approved tools, grade rules, audit log
   mcpwatch lock --live / check --live   # also pin the tool text itself; check prints a diff of what changed
   mcpwatch guard --name NAME -- <server command>   # stdio proxy: your agent only sees approved tools
 
@@ -229,10 +231,48 @@ def report_payload(servers, now):
     return out
 
 
-def send_report(repo, payload, key):
+def local_configs(home=None):
+    """{"client:name": cfg} for the MCP servers this machine's clients load: Claude Code (user and per-project, in
+    ~/.claude.json), Claude Desktop, Cursor, VS Code and Windsurf. Repo .mcp.json files are covered by CI reports."""
+    from mcpwatch.scan import servers_of
+    home = home or os.path.expanduser("~")
+    bases = [os.path.join(home, "Library", "Application Support"), os.environ.get("XDG_CONFIG_HOME") or os.path.join(home, ".config"),
+             os.environ.get("APPDATA") or ""]
+    files = [("claude-code", os.path.join(home, ".claude.json")), ("cursor", os.path.join(home, ".cursor", "mcp.json")),
+             ("windsurf", os.path.join(home, ".codeium", "windsurf", "mcp_config.json"))]
+    files += [(c, os.path.join(b, *rel)) for b in bases if b for c, rel in
+              (("claude-desktop", ("Claude", "claude_desktop_config.json")), ("vscode", ("Code", "User", "mcp.json")))]
+    out = {}
+    for client, path in files:
+        try:
+            with open(path, encoding="utf-8") as fh:
+                cfg = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        groups = [servers_of(cfg)]
+        if client == "claude-code" and isinstance(cfg, dict) and isinstance(cfg.get("projects"), dict):
+            groups += [servers_of(p) for p in cfg["projects"].values()]
+        for g in groups:
+            for n, c in g.items():
+                if not isinstance(c, dict) or c in out.values():
+                    continue  # the same server configured in two projects counts once
+                k, i = f"{client}:{n}", 2
+                while k in out:
+                    k, i = f"{client}:{n}#{i}", i + 1
+                out[k] = c
+    return out
+
+
+def device_label(name=None):
+    import platform
+    return re.sub(r"[^A-Za-z0-9_.-]", "-", (name or platform.node().split(".")[0] or "device"))[:64].strip(".") or "device"
+
+
+def send_report(repo, payload, key, device=None):
     if not BASE.startswith("https://"):
         raise ValueError("refusing to send the report key to a non-https MCPWATCH_URL")
-    req = urllib.request.Request(f"{BASE}/api/report", method="POST", data=json.dumps({"key": key, "repo": repo, "servers": payload}).encode(),
+    target = {"device": device} if device else {"repo": repo}
+    req = urllib.request.Request(f"{BASE}/api/report", method="POST", data=json.dumps({"key": key, **target, "servers": payload}).encode(),
                                  headers={"Content-Type": "application/json", "User-Agent": "mcpwatch-cli/0.1"})
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
@@ -251,21 +291,33 @@ def main(argv=None):
     if argv[:1] == ["guard"]:
         from mcpwatch.guard import main as guard_main
         return guard_main(argv[1:])
+    if argv[:1] == ["gateway"]:
+        from mcpwatch.gateway import main as gateway_main
+        return gateway_main(argv[1:])
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", choices=["lock", "check", "report"])
-    ap.add_argument("config")
+    ap.add_argument("config", nargs="?", help="MCP client config (not needed with report --local)")
     ap.add_argument("--lock", default="mcpwatch.lock")
     ap.add_argument("--max-stale", type=int, default=3, help="check: fail if pinned tools were last verified more than N days ago")
     ap.add_argument("--live", action="store_true", help="lock/check: also fetch each server's tools directly (launches stdio servers) "
                     "and keep the approved text, so check shows exactly what changed")
     ap.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", ""), help="report: owner/name (default: $GITHUB_REPOSITORY)")
+    ap.add_argument("--local", action="store_true", help="report: this machine's MCP client configs instead of CONFIG")
+    ap.add_argument("--device", help="report --local: label shown in the org view (default: this machine's hostname)")
     a = ap.parse_args(argv)
-    try:
-        with open(a.config, encoding="utf-8") as fh:
-            servers = servers_of(json.load(fh))
-    except (OSError, ValueError) as e:
-        print(f"mcpwatch: cannot read config: {e}", file=sys.stderr)
-        return 2
+    if a.local:
+        if a.cmd != "report" or a.config:
+            ap.error("--local goes with `report` and replaces CONFIG")
+        servers = local_configs()
+    else:
+        if not a.config:
+            ap.error("give the MCP client config file")
+        try:
+            with open(a.config, encoding="utf-8") as fh:
+                servers = servers_of(json.load(fh))
+        except (OSError, ValueError) as e:
+            print(f"mcpwatch: cannot read config: {e}", file=sys.stderr)
+            return 2
     if not servers:
         print("mcpwatch: no MCP servers in config", file=sys.stderr)
         return 2
@@ -277,18 +329,19 @@ def main(argv=None):
     unindexed = [n for n, r in now.items() if not r["slug"]]
     if a.cmd == "report":
         key = os.environ.get("MCPWATCH_REPORT_KEY", "").strip()  # env only: never a CLI argument (process lists, logs)
-        if not key or not a.repo:
-            print("mcpwatch: report needs MCPWATCH_REPORT_KEY and --repo owner/name", file=sys.stderr)
+        device = device_label(a.device) if a.local else None
+        if not key or not (a.repo or device):
+            print("mcpwatch: report needs MCPWATCH_REPORT_KEY and --repo owner/name (or --local)", file=sys.stderr)
             return 2
         try:
-            res = send_report(a.repo, report_payload(servers, now), key)
+            res = send_report(a.repo, report_payload(servers, now), key, device) if device else send_report(a.repo, report_payload(servers, now), key)
         except Exception as e:
             print(f"mcpwatch: report failed: {e}", file=sys.stderr)
             return 2
         for v in res.get("violations", []):
             print(f"  [POLICY] {v.get('server')}: {v.get('rule')}: {v.get('message')}")
         n = len(res.get("violations", []))
-        print(f"mcpwatch: reported {res.get('servers', 0)} server(s) for {a.repo}; {n} policy violation(s). Org view: {res.get('dashboard', BASE + '/watch')}")
+        print(f"mcpwatch: reported {res.get('servers', 0)} server(s) for {res.get('repo') or a.repo}; {n} policy violation(s). Org view: {res.get('dashboard', BASE + '/watch')}")
         return 1 if n else 0
     if a.cmd == "lock":
         if a.live:

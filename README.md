@@ -73,6 +73,11 @@ jobs:
         with: { mode: check, config: .mcp.json, lock: mcpwatch.lock }
 ```
 
+Team org view: `mcpwatch report .mcp.json` in CI sends each repo's servers to your org view and fails on policy
+violations. Developer machines too (0.3.7 or later): `mcpwatch report --local [--device LABEL]` reads the configs
+of Claude Code, Claude Desktop, Cursor, VS Code and Windsurf on that machine. Both send only public server ids and
+rule codes, never names, URLs or secrets.
+
 ## See exactly what changed, and block it at runtime
 
 The public index stores only fingerprints. For servers you run yourself (or private ones), pin the tool text too:
@@ -100,6 +105,27 @@ Without an approved entry for `--name` the guard refuses to start. Re-run `mcpwa
 
 See it work in 10 seconds: [examples/rug-pull-demo](examples/rug-pull-demo) runs a server that turns malicious mid-life,
 and shows `check` failing with the diff and `guard` blocking it.
+
+## Gateway: one secured endpoint for all your MCP servers
+
+`mcpwatch gateway` (mcpwatch-io 0.3.7 or later) puts every server in a config, local or remote, behind one local
+endpoint:
+
+```
+mcpwatch lock .mcp.json --live                  # approve each server's tools
+mcpwatch gateway .mcp.json --min-grade B        # serve them on http://127.0.0.1:8765/mcp/<name>
+mcpwatch gateway .mcp.json --client-config      # the config your MCP client uses instead
+```
+
+- **Credentials stay in the gateway.** `${VAR}` tokens in a server's env or headers are expanded from the gateway's
+  environment; the client connects with a local gateway token and never sees them.
+- **Only approved tools.** Changed or new tools are removed and their calls refused, for remote servers too.
+- **Grades become rules.** With `--min-grade`, a server graded below it is refused unless its config lists
+  `"allow_tools": [...]`; then only those tools pass, so a flagged server can still be used narrowly.
+- **Every tool call is logged** (`~/.mcpwatch/gateway.jsonl`): server, tool, argument names, allowed or blocked,
+  duration, error. Never argument values.
+
+Details: [docs/gateway.md](docs/gateway.md).
 
 ## Lookup API
 
