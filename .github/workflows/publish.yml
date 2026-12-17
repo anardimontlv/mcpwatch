@@ -44,3 +44,17 @@ jobs:
           MASTODON_INSTANCE: ${{ secrets.MASTODON_INSTANCE }}
           MASTODON_TOKEN: ${{ secrets.MASTODON_TOKEN }}
         run: python -m mcpwatch.announce --release "$GITHUB_REF_NAME" --changelog CHANGELOG.md
+  github-release:
+    # after PyPI has the release: a GitHub release for the tag, with the CHANGELOG.md entry as notes
+    needs: pypi
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with: { python-version: "3.12" }
+      - name: create the release
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          python -c "from mcpwatch.announce import changelog_entry as e; import sys; print(e('CHANGELOG.md', sys.argv[1]) or '')" "$GITHUB_REF_NAME" > notes.md
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "${GITHUB_REF_NAME#v}" --notes-file notes.md --verify-tag
