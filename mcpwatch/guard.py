@@ -9,7 +9,7 @@ the server's initialize `instructions` are replaced by the approved text;
 calls to a removed tool get an error without reaching the server. Blocked tools are reported on stderr (your MCP
 client's server log). Without a live lock entry for --name it refuses to start: fail closed.
 """
-import argparse, json, os, subprocess, sys, threading
+import argparse, json, os, queue, subprocess, sys, threading, time
 from mcpwatch.live import full_hash
 
 # shortcut: stdio only; remote (HTTP) servers can be wrapped with a stdio bridge such as mcp-remote until a native HTTP mode exists
@@ -26,6 +26,49 @@ class Guard:
         self.instructions = instructions  # approved server instructions (None = none approved)
         self.pending, self.seq, self.blocked, self.lock = {}, 0, set(), threading.Lock()
         self.log = log or (lambda m: print(f"mcpwatch guard: {m}", file=sys.stderr, flush=True))
+
+    VERIFY_SECONDS = 300  # a tools/call is forwarded only after the guard itself read tools/list within this window
+
+    def needs_verify(self):
+        return getattr(self, "verified", None) is None or time.monotonic() - self.verified > self.VERIFY_SECONDS
+
+    def verify_request(self, cursor=None):
+        """A guard-owned tools/list request (its answer is read by the guard, never relayed)."""
+        with self.lock:
+            self.seq += 1
+            vid = f"mcpwatch-verify-{self.seq}"
+        return {"jsonrpc": "2.0", "id": vid, "method": "tools/list", **({"params": {"cursor": cursor} if cursor else {}})}
+
+    def verify_page(self, req, resp, seen):
+        """Apply one page of the live tool list: (ok, next_cursor). Changed or new tools go into blocked; an answer to
+        anything but req, or without a tool list, is not ok (fail closed)."""
+        res = resp.get("result") if isinstance(resp, dict) and resp.get("id") == req["id"] else None
+        if not isinstance(res, dict) or not isinstance(res.get("tools"), list):
+            return False, None
+        for t in res["tools"]:
+            if isinstance(t, dict):
+                seen.add(t.get("name"))
+                if not self.allowed(t):
+                    self.blocked.add(t.get("name"))
+        return True, res.get("nextCursor")
+
+    def verify_done(self, seen):
+        self.blocked |= set(self.approved) - seen  # approved tools the server no longer lists
+        self.verified = time.monotonic()
+
+    def verify(self, send, pages=50):
+        """Read the server's live tools/list with send(request) -> answer or None, before a call is forwarded, so a
+        client that never lists tools can't reach a changed one. False if the list couldn't be read."""
+        seen, cursor = set(), None
+        for _ in range(pages):
+            req = self.verify_request(cursor)
+            ok, cursor = self.verify_page(req, send(req), seen)
+            if not ok:
+                return False
+            if not cursor:
+                self.verify_done(seen)
+                return True
+        return False
 
     def allowed(self, tool):
         name = tool.get("name")
@@ -90,8 +133,28 @@ class Guard:
         return {**msg, "result": {**result, "tools": keep}}
 
 
+VERIFY_TIMEOUT = 30
+
+
 def relay(guard, child, client_in, client_out):
     out_lock = threading.Lock()
+    answers = queue.Queue()  # the server's answers to the guard's own tools/list requests
+
+    def ask(req):
+        child.stdin.write(json.dumps(req).encode() + b"\n")
+        child.stdin.flush()
+        deadline = time.monotonic() + VERIFY_TIMEOUT
+        while (left := deadline - time.monotonic()) > 0:
+            try:
+                msg = answers.get(timeout=left)
+            except queue.Empty:
+                break
+            if msg is None:
+                answers.put(None)  # the server exited: every later wait fails at once
+                return None
+            if msg.get("id") == req["id"]:
+                return msg
+        return None
 
     def write(stream, msg):
         with out_lock:
@@ -105,6 +168,10 @@ def relay(guard, child, client_in, client_out):
                     msg = json.loads(line)
                 except ValueError:
                     continue  # not JSON-RPC: never forwarded
+                if isinstance(msg, dict) and msg.get("method") == "tools/call" and "id" in msg and guard.needs_verify() and not guard.verify(ask):
+                    write(client_out, {"jsonrpc": "2.0", "id": msg["id"], "error": {"code": -32603,
+                          "message": "mcpwatch guard could not read the server's current tools, so the call was not sent"}})
+                    continue
                 fwd, reply = guard.from_client(msg)
                 if reply is not None:
                     write(client_out, reply)
@@ -126,9 +193,13 @@ def relay(guard, child, client_in, client_out):
             msg = json.loads(line)
         except ValueError:
             continue  # servers that log to stdout would corrupt the stream anyway
+        if isinstance(msg, dict) and isinstance(msg.get("id"), str) and msg["id"].startswith("mcpwatch-verify-") and "method" not in msg:
+            answers.put(msg)
+            continue
         out = guard.from_server(msg)
         if out is not None:
             write(client_out, out)
+    answers.put(None)
     return child.wait()
 
 

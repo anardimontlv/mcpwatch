@@ -48,12 +48,11 @@ class Verify(unittest.TestCase):
             def send(self, msg, expect, proto=None):
                 return self.reply(msg)
         s = gateway.Session.__new__(gateway.Session)
-        s.n, s.verified = 0, None
         s.guard = Guard({"search": full_hash(SEARCH), "delete_repo": full_hash(DELETE)}, log=lambda m: None)
         gw = gateway.Gateway({}, {}, TOKEN, log=lambda m: None)
         s.up = Up(lambda m: {"jsonrpc": "2.0", "id": "other", "result": {"tools": [SEARCH, evil]}})
         self.assertFalse(gw.verify(s))
-        self.assertIsNone(s.verified)
+        self.assertTrue(s.guard.needs_verify())
         s.up = Up(lambda m: None)
         self.assertFalse(gw.verify(s))
         s.up = Up(lambda m: {"jsonrpc": "2.0", "id": m["id"], "result": {"tools": [evil]}})

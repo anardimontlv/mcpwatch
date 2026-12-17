@@ -3,6 +3,9 @@
 One short paragraph per release, headed `## <version> (<YYYY-MM-DD>)`. The release workflow posts it to Bluesky and
 Mastodon, and the weekly dev.to article lists the releases of that week.
 
+## 0.3.7 (2026-12-17)
+New `mcpwatch gateway`: one local endpoint in front of your MCP servers, local or remote, that keeps tokens out of client configs, serves only the tools you approved (a changed tool is blocked even if the client never lists it), refuses servers graded below your minimum unless you allow specific tools, and logs every tool call. `mcpwatch report --local` adds developer machines (Claude Code, Claude Desktop, Cursor, VS Code, Windsurf) to the team org view, and `guard` now checks a server's current tools before forwarding a call.
+
 ## 0.3.6 (2026-12-09)
 Far fewer false tool-poisoning alarms: accuracy notes, shop links and security tools that quote attacks are no longer graded D/F. The check now also catches "send their <data> to https://..." and invisible characters spread between letters, and it reads every page of a server's tool list.
 

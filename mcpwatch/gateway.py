@@ -31,7 +31,6 @@ MAX_RESPONSE = 20_000_000
 MAX_SESSIONS = 32  # a stdio server is one process per session
 IDLE_SECONDS = 3600
 CALL_TIMEOUT = 120
-VERIFY_SECONDS = 300  # a tools/call is forwarded only after the gateway itself read tools/list within this window
 GRADES = "ABCDF"
 HOME = os.path.expanduser("~/.mcpwatch")
 
@@ -166,7 +165,7 @@ class HttpUpstream:
 
 class Session:
     def __init__(self, name, cfg, approved, instructions, log):
-        self.name, self.used, self.verified, self.n = name, time.monotonic(), None, 0
+        self.name, self.used = name, time.monotonic()
         self.guard = Guard(approved, False, log=lambda m: log(f"{name}: {m}"), instructions=instructions)
         self.up = HttpUpstream(cfg, log) if isinstance(cfg.get("url"), str) else StdioUpstream(cfg, log)
 
@@ -206,30 +205,8 @@ class Gateway:
             s.up.close()
 
     def verify(self, s, proto=None):
-        """Read the server's live tools/list through the guard, so a call can't reach a tool the client never listed:
-        changed or new tools land in guard.blocked, and approved tools the server no longer lists are blocked too."""
-        seen, cursor = set(), None
-        for _ in range(50):
-            s.n += 1
-            fwd, _ = s.guard.from_client({"jsonrpc": "2.0", "id": f"mcpwatch-verify-{s.n}", "method": "tools/list",
-                                          **({"params": {"cursor": cursor}} if cursor else {})})
-            resp = s.up.send(fwd, True, proto)
-            with s.guard.lock:
-                s.guard.pending.pop(fwd["id"], None)  # answered here, never relayed to the client
-            res = resp.get("result") if isinstance(resp, dict) and resp.get("id") == fwd["id"] else None
-            if not isinstance(res, dict) or not isinstance(res.get("tools"), list):
-                return False  # fail closed: no answer, an answer to something else, or no tool list
-            for t in res["tools"]:
-                if isinstance(t, dict):
-                    seen.add(t.get("name"))
-                    if not s.guard.allowed(t):
-                        s.guard.blocked.add(t.get("name"))
-            cursor = res.get("nextCursor")
-            if not cursor:
-                s.guard.blocked |= set(s.guard.approved) - seen
-                s.verified = time.monotonic()
-                return True
-        return False
+        """The server's live tool list, read by the gateway itself before a call is forwarded (see Guard.verify)."""
+        return s.guard.verify(lambda req: s.up.send(req, True, proto))
 
     def handle(self, name, sid, msg, proto=None):
         """(status, body or None, extra headers) for one POSTed JSON-RPC message."""
@@ -266,7 +243,7 @@ class Gateway:
         params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
         tool, args = params.get("name"), params.get("arguments")
         argnames = sorted(str(k) for k in args)[:50] if isinstance(args, dict) else []  # names only: values may be secrets
-        if call and (s.verified is None or time.monotonic() - s.verified > VERIFY_SECONDS) and not self.verify(s, proto):
+        if call and s.guard.needs_verify() and not self.verify(s, proto):
             self.audit(server=name, session=sid[:8], event="blocked", tool=tool, args=argnames, reason="could not read the server's current tools")
             return 200, {"jsonrpc": "2.0", "id": rid, "error": {"code": -32603, "message": "mcpwatch gateway could not verify the server's current tools"}}, headers
         fwd, reply = s.guard.from_client(msg)
