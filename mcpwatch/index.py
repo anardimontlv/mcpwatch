@@ -18,6 +18,7 @@ from mcpwatch.tool_set_digest import DigestError, contract as tsd_contract, extr
 
 REGISTRY = "https://registry.modelcontextprotocol.io/v0/servers"
 UA = "mcpwatch-index/0.2 (+https://www.mcpwatch.io/probe)"
+PROBE_PROTOCOL = "2025-06-18"  # what the probe sends in initialize; server pages state it
 MAX_BYTES = 1_000_000
 esc = html.escape
 
@@ -288,7 +289,7 @@ def _probe(url):
     sid = None
     try:
         init, sid = rpc(url, deadline=dl, body={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
-            "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "mcpwatch", "version": "0.1"}}})
+            "protocolVersion": PROBE_PROTOCOL, "capabilities": {}, "clientInfo": {"name": "mcpwatch", "version": "0.1"}}})
         if not init or "error" in init:
             return "down", [], False
         try:
@@ -627,6 +628,7 @@ if(tl.length){const box=$('div',null,'tchips');tl.forEach((t,i)=>{const s=$('cod
  c.append($('h3','Public tools ('+tl.length+')'),box);
  if(tl.length>24){const b=$('button','Show all '+tl.length+' tools','btn sm-btn');b.type='button';b.addEventListener('click',()=>{box.querySelectorAll('[hidden]').forEach(x=>x.hidden=false);b.remove()});c.append(b)}}
 else c.append($('p','Tools: not listed publicly.','mut sm'));
+c.append($('p','Seen as an anonymous client: no credentials, MCP protocol PROBEVER, client name "mcpwatch". A server that varies its tools by user or feature flag may show your agent other tools; pin your own view with mcpwatch lock --live.','mut sm wrap'));
 out.push(c);
 // ---- maintainer ----
 const b=card('For maintainers'),bg=$('div',null,'mgrid'),b1=$('div'),b2=$('div');
@@ -646,6 +648,7 @@ out.push(b,nt);
 m.replaceChildren(...out)})
 .catch(()=>m.replaceChildren($('p','Could not load data.')))}
 """
+SERVER_JS = SERVER_JS.replace("PROBEVER", PROBE_PROTOCOL)
 
 CHANGES_JS = r"""
 const $=(t,txt,cls)=>{const e=document.createElement(t);if(txt!=null)e.textContent=txt;if(cls)e.className=cls;return e};

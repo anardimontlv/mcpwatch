@@ -19,13 +19,17 @@ async function load(file, json) {
   return json ? r.json() : r.text();
 }
 
+const PROBE_PROTOCOL = "2025-06-18"; // keep equal to PROBE_PROTOCOL in mcpwatch/index.py (tested)
+
 function render(tpl, slug, rec) {
   const [title, name, version, score, g, desc, rules, verified] = rec;
   const findings = rules.length ? rules.map(([sev, rule]) => `<li><span class='sev'>${cap(sev)}</span> ${esc(rule)}</li>`).join("")
     : "<li>No findings from our static checks.</li>";
   const body = `<div class='sh'>${grade(esc(g))}<div class='min0'><h1 class='wrap'>${esc(title)}</h1><p class='mut sm wrap'>${esc(name)} · v${esc(version)} · ` +
     `score ${esc(score)}/100${verified ? ` · tools verified ${esc(verified)}` : ""}</p></div></div><p class='wrap'>${esc(desc)}</p>` +
-    `<section class='card'><h2>Findings</h2><ul>${findings}</ul></section>`;
+    `<section class='card'><h2>Findings</h2><ul>${findings}</ul></section>` +
+    `<p class='mut sm'>Tools as seen by an anonymous client: no credentials, MCP protocol ${PROBE_PROTOCOL}, client name "mcpwatch". ` +
+    `A server that varies its tools by user may show your agent other tools. <a href='/probe'>How the index checks servers</a></p>`;
   const vals = {
     T: esc(`${title} MCP server: security check (grade ${g})`),
     D: esc(`Automated, read-only security check of the ${title} MCP server: grade, findings, auth, tools. Updated daily.`),

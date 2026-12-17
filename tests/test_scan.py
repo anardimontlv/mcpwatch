@@ -429,3 +429,13 @@ class WindowsAndPipxTest(unittest.TestCase):
     def test_config_keys_unwrap_cmd(self):
         from mcpwatch.watch import config_keys
         self.assertEqual(config_keys({"command": "cmd", "args": ["/c", "npx", "-y", "@scope/srv@1.2"]}), ["npm:@scope/srv"])
+
+
+class ProbeIdentityOnPages(unittest.TestCase):
+    def test_server_pages_state_the_protocol_the_probe_sends(self):
+        import os, re
+        from mcpwatch import index
+        self.assertIn(f"MCP protocol {index.PROBE_PROTOCOL}", index.SERVER_JS)
+        self.assertNotIn("PROBEVER", index.SERVER_JS)
+        js = open(os.path.join(os.path.dirname(__file__), "..", "api", "s.js")).read()
+        self.assertEqual(re.search(r'const PROBE_PROTOCOL = "([^"]+)"', js).group(1), index.PROBE_PROTOCOL)
