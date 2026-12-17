@@ -26,6 +26,9 @@
   env:
     MCPWATCH_REPORT_KEY: ${{ secrets.MCPWATCH_REPORT_KEY }}
     GITHUB_REPOSITORY: ${{ github.repository }}</pre>
+<h3 class="sm" style="font-weight:600">Connect developer machines</h3>
+<p class="mut sm">Each developer runs this with the same key. It reads the MCP servers configured in Claude Code, Claude Desktop, Cursor, VS Code and Windsurf on that machine and sends only their public ids and rule codes:</p>
+<pre class="sm" style="overflow-x:auto;white-space:pre">MCPWATCH_REPORT_KEY=... pipx run --spec mcpwatch-io==0.3.7 mcpwatch report --local --device your-name</pre>
 <p class="cta"><button type="button" class="btn" id="w-key">Create report key</button></p><p id="w-key-out" class="sm wrap" hidden></p></section>
 <section class="card" id="w-export" hidden><h2>Audit export</h2><p class="mut sm">Evidence for security reviews: every server you watch, since when, its current grade, findings, auth and recent changes, plus every repo and device in your org view with its policy violations. Built in your browser.</p>
 <p class="cta"><button type="button" class="btn" id="w-exp-csv">Download CSV</button> <button type="button" class="btn" id="w-exp-json">Download JSON</button> <button type="button" class="btn" id="w-exp-src">Repos and devices (CSV)</button></p></section>
