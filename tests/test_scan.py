@@ -398,6 +398,17 @@ class ProbeEtiquetteTest(unittest.TestCase):
         self.assertIn("big.example", html)
         self.assertIn("oldest unprobed data 3 days", html)
         self.assertIn("big.example 1,800 s", html)
+        self.assertNotIn("Offline hosts", html)
+        # a host whose every once-read server is dark for 3+ days is offline; never-read servers don't block it
+        dark = [{"name": f"d{i}", "remotes": [{"url": f"https://dark.example/s{i}"}]} for i in range(22)]
+        for last, want in (("2026-12-13", "2026-12-13"), ("2026-12-14", None)):
+            res = [{"verified": "2026-12-03"}] * 19 + [{"verified": last}, {"verified": None}, {"verified": None}]
+            e = index.freshness(dark, res, "2026-12-16", 1, [])["hosts"][0]
+            self.assertEqual(e.get("offline_last_answered"), want, last)
+        half = index.freshness(dark, [{"verified": "2026-12-03"}] * 21 + [{"verified": "2026-12-16"}], "2026-12-16", 1, [])
+        self.assertNotIn("offline_last_answered", half["hosts"][0])  # one server still answers: not offline
+        html = index.fresh_html(index.freshness(dark, res[:19] + [{"verified": "2026-12-13"}] + res[20:], "2026-12-16", 1, []))
+        self.assertIn("<strong>Offline hosts:</strong> dark.example (20 servers, last answered 2026-12-13)", html)
         self.assertEqual(index.fresh_html(None), "")
         self.assertEqual(index.fresh_html({"date": "2026-12-16", "probe_seconds": 1, "max_age_days": 16, "hosts": []}), "")  # old format
         from unittest import mock

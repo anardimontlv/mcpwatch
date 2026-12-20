@@ -745,11 +745,17 @@ def fresh_html(scan):
     if not scan or "max_unprobed_age_days" not in scan:  # stats.json from before the unprobed/unreachable split
         return ""
     days = lambda n: "-" if not n else f"{n} day" + ("s" if n != 1 else "")
-    rows = "".join(f"<tr><td class='wrap'>{esc(e['host'])}</td><td class='n'>{e['servers']:,}</td>"
+    off = lambda e: f" <span class='mut'>(offline, last answered {esc(e['offline_last_answered'])})</span>" if e.get("offline_last_answered") else ""
+    rows = "".join(f"<tr><td class='wrap'>{esc(e['host'])}{off(e)}</td><td class='n'>{e['servers']:,}</td>"
                    f"<td class='n'>{e['unprobed']:,} ({days(e['unprobed_age_days'])})</td>"
                    f"<td class='n'>{e['unreachable']:,} ({days(e['unreachable_age_days'])})</td></tr>" for e in scan["hosts"][:10])
     table = ("<table><thead><tr><th>Host</th><th class='n'>Servers</th><th class='n'>Not probed (oldest)</th>"
              f"<th class='n'>Not answering (oldest)</th></tr></thead><tbody>{rows}</tbody></table>") if rows else ""
+    dark = [e for e in scan["hosts"] if e.get("offline_last_answered")]
+    if dark:
+        table = (f"<p><strong>Offline hosts:</strong> " + ", ".join(f"{esc(e['host'])} ({e['unreachable']:,} servers, last answered "
+                 f"{esc(e['offline_last_answered'])})" for e in dark) + ". None of their servers answered for "
+                 f"{OFFLINE_DAYS}+ days; their pages show the last tools we read.</p>") + table
     slow = ", ".join(f"{esc(e['host'])} {e['probe_seconds']:,} s" for e in scan.get("slowest", [])[:5])
     if slow:
         table += f"<p class='mut'>Most probe time this run (budget {scan.get('host_budget', HOST_BUDGET):,} s per host): {slow}.</p>"
@@ -995,6 +1001,9 @@ def run_pool(items, fn, host, workers=48, per_host=PER_HOST):
     return results
 
 
+OFFLINE_DAYS = 3  # a host dark this long is labeled offline on the radar, not just slow
+
+
 def freshness(servers, results, today, probe_s, over, used=None):
     """Per host with 20+ servers, two different kinds of old data: servers we did not probe this run (the host was
     over its time budget; bounded by least-recently-verified-first ordering) and servers we probed that no longer list
@@ -1006,15 +1015,26 @@ def freshness(servers, results, today, probe_s, over, used=None):
         if not h:
             continue
         e = hosts.setdefault(h, {"host": h, "servers": 0, "unprobed": 0, "unprobed_age_days": 0,
-                                 "unreachable": 0, "unreachable_age_days": 0})
+                                 "unreachable": 0, "unreachable_age_days": 0, "known": 0, "last": ""})
         e["servers"] += 1
-        if not (isinstance(vd, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", vd)) or vd >= today:
+        if not (isinstance(vd, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", vd)):
+            continue
+        e["known"] += 1  # servers we have ever read tools from
+        if vd >= today:
             continue
         k = "unprobed" if r.get("skipped") else "unreachable"
         e[k] += 1
         e[k + "_age_days"] = max(e[k + "_age_days"], age(vd))
-    rows = [dict(e, over_budget=e["host"] in over) for e in hosts.values()
-            if e["servers"] >= 20 and (e["unprobed"] or e["unreachable"])]
+        if k == "unreachable":
+            e["last"] = max(e["last"], vd)
+    rows = []
+    for e in hosts.values():
+        known, last = e.pop("known"), e.pop("last")
+        if e["servers"] >= 20 and (e["unprobed"] or e["unreachable"]):
+            # offline: every server we ever read on this host was probed and none answered for OFFLINE_DAYS+
+            if known and e["unreachable"] == known and age(last) >= OFFLINE_DAYS:
+                e["offline_last_answered"] = last
+            rows.append(dict(e, over_budget=e["host"] in over))
     rows.sort(key=lambda e: (-e["unprobed_age_days"], -e["unreachable_age_days"], -e["servers"]))
     return {"date": today, "probe_seconds": round(probe_s), "hosts_over_budget": len(over),
             "max_unprobed_age_days": max((e["unprobed_age_days"] for e in rows), default=0), "hosts": rows[:25],
