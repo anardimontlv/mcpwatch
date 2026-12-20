@@ -755,7 +755,8 @@ def fresh_html(scan):
     if dark:
         table = (f"<p><strong>Offline hosts:</strong> " + ", ".join(f"{esc(e['host'])} ({e['unreachable']:,} servers, last answered "
                  f"{esc(e['offline_last_answered'])})" for e in dark) + ". None of their servers answered for "
-                 f"{OFFLINE_DAYS}+ days; their pages show the last tools we read.</p>") + table
+                 f"{OFFLINE_DAYS}+ days; their pages show the last tools we read. Probing them used "
+                 f"{scan.get('offline_probe_seconds', 0):,} s, {scan.get('offline_share', 0):.1%} of this run's worker time.</p>") + table
     slow = ", ".join(f"{esc(e['host'])} {e['probe_seconds']:,} s" for e in scan.get("slowest", [])[:5])
     if slow:
         table += f"<p class='mut'>Most probe time this run (budget {scan.get('host_budget', HOST_BUDGET):,} s per host): {slow}.</p>"
@@ -953,7 +954,10 @@ def host_of(s):
         return ""
 
 
-def run_pool(items, fn, host, workers=48, per_host=PER_HOST):
+WORKERS = 48
+
+
+def run_pool(items, fn, host, workers=WORKERS, per_host=PER_HOST):
     """fn over items in order, at most per_host at a time per host(item). Work-conserving: a worker never waits behind
     a busy host; it takes the next item whose host has a free slot. A busy host's items are parked and the host's
     next item goes back to the front of the queue as each of its probes finishes. Host "" is unlimited."""
@@ -1036,11 +1040,15 @@ def freshness(servers, results, today, probe_s, over, used=None):
                 e["offline_last_answered"] = last
             rows.append(dict(e, over_budget=e["host"] in over))
     rows.sort(key=lambda e: (-e["unprobed_age_days"], -e["unreachable_age_days"], -e["servers"]))
+    # what dark hosts cost: worker time live hosts could have used (tripwire for probing them less often)
+    off_s = sum((used or {}).get(e["host"], 0) for e in rows if e.get("offline_last_answered"))
+    cap = probe_s * WORKERS
     return {"date": today, "probe_seconds": round(probe_s), "hosts_over_budget": len(over),
             "max_unprobed_age_days": max((e["unprobed_age_days"] for e in rows), default=0), "hosts": rows[:25],
             # probe-seconds per host against HOST_BUDGET: shows a host slowing down before it stalls anything
             "slowest": [{"host": h, "probe_seconds": round(t)} for h, t in sorted((used or {}).items(), key=lambda x: -x[1])[:10]],
-            "host_budget": HOST_BUDGET}
+            "host_budget": HOST_BUDGET,
+            "offline_probe_seconds": round(off_s), "offline_share": round(off_s / cap, 4) if cap else 0}
 
 
 def probe_order(servers, prev, today):

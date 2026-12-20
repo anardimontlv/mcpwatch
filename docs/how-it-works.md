@@ -59,7 +59,9 @@ ordering above keeps within ceil(M/N) days). `unreachable` is the number probed 
 whose last tool data is shown, with the age of the oldest (`unreachable_age_days`). `slowest` lists the 10 hosts that
 used the most probe-seconds against the 1,800 s budget (`host_budget`), so a host slowing down shows before it stalls
 anything. A host is marked offline (`offline_last_answered`, the last day any of its servers answered) when every
-server we have ever read on it has been probed and silent for 3 or more days. The rug-pull radar shows all of this under "Freshness".
+server we have ever read on it has been probed and silent for 3 or more days. `offline_probe_seconds` is the probe time those hosts used, and `offline_share` that time as
+a share of the run's worker time (probe phase × 48 workers); offline hosts stay in the daily rotation so a host that
+comes back, possibly with different tools, is read the same day. The rug-pull radar shows all of this under "Freshness".
 
 ### What is sent
 
