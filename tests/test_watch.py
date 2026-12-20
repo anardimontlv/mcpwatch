@@ -107,6 +107,10 @@ class TrackTest(unittest.TestCase):
         r2 = {"name": "x", "fp": None, "auth": "down", "grade": "A", "pk": {}, "tool_text": {}}
         track_changes([r2], {k: {**v, "vd": "2999-01-01"} for k, v in prev.items()})
         self.assertIsNone(r2["verified"])  # a future date is never carried forward
+        for vt, want in (("2026-01-01T03:04:05Z", "2026-01-01T03:04:05Z"), ("2025-12-31T23:59:59Z", None), ("<b>", None)):
+            r3 = {"name": "x", "fp": None, "auth": "down", "grade": "A", "pk": {}, "tool_text": {}}
+            track_changes([r3], {k: {**v, "vd": "2026-01-01", "vt": vt} for k, v in prev.items()})
+            self.assertEqual(r3["verified_at"], want, vt)  # the time is carried only with its own date
 
     def test_same_version_flags_only_notable_changes_without_a_version_bump(self):
         from mcpwatch.index import track_changes, slug

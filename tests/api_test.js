@@ -911,4 +911,6 @@ test("server page render: escapes registry text, fills placeholders in one pass"
   assert.ok(html.includes("__T__ __B__ &quot;q&quot;"), "placeholders inside data are left as text");
   assert.ok(html.includes("<span class='sev'>High</span> MW004") && html.includes("tools verified 2026-12-01"));
   assert.ok(html.includes('href="https://www.mcpwatch.io/s/evil-0a1b2c3d"'));
+  const timed = render(tpl, "t-0a1b2c3d", ["T", "io.x/t", "1.0", 97, "A", "d", [], "2026-12-20T03:14:15Z"]);
+  assert.ok(timed.includes("tools verified 2026-12-20 03:14 UTC"), "a reading time is shown to the minute, in UTC");
 });

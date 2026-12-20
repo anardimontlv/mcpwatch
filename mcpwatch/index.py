@@ -410,12 +410,14 @@ def assess(s, do_probe=True):
     # one finding per rule per message is enough for the public page
     uniq = list({(x["rule"], x["message"]): x for x in findings}.values())
     pts, grade = score(uniq)
+    now = datetime.now(timezone.utc)
     repo = s.get("repository") if isinstance(s.get("repository"), dict) else {}
     return {"name": name, "title": str(s.get("title") or name), "description": str(s.get("description", "")), "version": str(s.get("version", "")),
             "repo": str(repo.get("url", "")), "score": pts, "grade": grade, "findings": uniq,
             "notes": notes, "tools": [str(t.get("name", "?")) for t in lst(tools)][:100],
             "auth": auth, "fp": fingerprints(lst(tools)) if auth == "open" else None, "pk": pk,
-            "verified": datetime.now(timezone.utc).strftime("%Y-%m-%d") if auth == "open" else None, "skipped": skipped,
+            "verified": now.strftime("%Y-%m-%d") if auth == "open" else None, "skipped": skipped,
+            "verified_at": now.strftime("%Y-%m-%dT%H:%M:%SZ") if auth == "open" else None,
             "keys": registry_keys(s), "tsd": tsd, "tool_text": {str(t.get("name", "?")): str(t.get("description", ""))[:4000] for t in lst(tools)}}
 
 
@@ -554,6 +556,7 @@ def compact(r):
             "f": [[x["severity"], x["rule"], x["message"][:300]] for x in r["findings"][:20]],
             "o": r["notes"][:6], "k": r["tools"][:30], "h": r.get("fp"), "a": r.get("auth"), "p": r.get("pk") or {},
             "vd": r.get("verified"),  # last day the fingerprints were observed live ("v" is the version)
+            "vt": r.get("verified_at"),  # the UTC time of that reading
             "rv": RULES_VERSION}
 
 
@@ -586,7 +589,7 @@ document.title=r.t+' MCP server: security check (grade '+r.g+')';
 const out=[];
 // ---- header ----
 const gr=$('span',null,'g lg g'+r.g);gr.append($('span','Grade ','vh'),r.g);
-const tx=$('div',null,'min0');tx.append($('h1',r.t,'wrap'),$('p',r.n+' · v'+r.v+' · score '+r.s+'/100'+(r.vd?' · tools verified '+r.vd:''),'mut sm wrap'));
+const tx=$('div',null,'min0');tx.append($('h1',r.t,'wrap'),$('p',r.n+' · v'+r.v+' · score '+r.s+'/100'+(r.vd?' · tools verified '+(r.vt&&r.vt.slice(0,10)===r.vd?r.vt.slice(0,16).replace('T',' ')+' UTC':r.vd):''),'mut sm wrap'));
 const hd=$('div',null,'sh');hd.append(gr,tx);out.push(hd);
 const st=$('div',null,'rhd');const au=AUTH[r.a]||['Package-based: static checks only','lo'];st.append(badge(au[0],au[1]));
 if((r.k||[]).length)st.append(badge(r.k.length+' public tool'+(r.k.length===1?'':'s'),'lo'));
@@ -843,7 +846,7 @@ def write_site(results, out, changes=None, scan=None):
         for x in r["findings"]:
             rules.setdefault(x["rule"], x["severity"])
         psh.setdefault(sl[-8:-5], {})[sl] = [r["title"][:120], r["name"], r["version"][:40], r["score"], r["grade"],
-                                             r["description"][:600], [[v, k] for k, v in rules.items()], r.get("verified") or ""]
+                                             r["description"][:600], [[v, k] for k, v in rules.items()], r.get("verified_at") or r.get("verified") or ""]
     for k, v in psh.items():
         with open(f"{out}/p/{k}.json", "w", encoding="utf-8") as fh:
             json.dump(v, fh, separators=(",", ":"))
@@ -1104,6 +1107,8 @@ def track_changes(results, prev, today=None, old_text=None):
             r["fp"] = old["h"]  # unknown is not "all tools removed"
             vd = old.get("vd")  # only a real, non-future date may be carried forward
             r["verified"] = vd if isinstance(vd, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", vd) and vd <= today else None
+            vt = old.get("vt")  # the time goes with its date, never alone
+            r["verified_at"] = vt if r["verified"] and isinstance(vt, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", vt) and vt[:10] == r["verified"] else None
         if carried and old.get("g") and old.get("rv") == RULES_VERSION:
             # unprobed: no tool findings today, so a "better" grade would be an artifact of not looking
             r["grade"], r["score"] = old["g"], old.get("s", r["score"])
@@ -1158,7 +1163,7 @@ def results_from_site(d):
                     "repo": rec.get("r", ""), "score": rec.get("s", 100), "grade": rec.get("g", "A"),
                     "findings": [{"server": rec.get("n", name), "severity": f[0], "rule": f[1], "message": f[2]} for f in rec.get("f", [])],
                     "notes": rec.get("o", []), "tools": rec.get("k", []), "fp": rec.get("h"), "auth": rec.get("a"), "pk": rec.get("p", {}),
-                    "verified": rec.get("vd"), "keys": [], "tool_text": {}})
+                    "verified": rec.get("vd"), "verified_at": rec.get("vt"), "keys": [], "tool_text": {}})
     return out
 
 

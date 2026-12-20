@@ -21,12 +21,15 @@ async function load(file, json) {
 
 const PROBE_PROTOCOL = "2025-06-18"; // keep equal to PROBE_PROTOCOL in mcpwatch/index.py (tested)
 
+// "2026-12-20T03:14:15Z" -> "2026-12-20 03:14 UTC"; a plain date stays as it is
+const when = (v) => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(String(v)) ? String(v).slice(0, 16).replace("T", " ") + " UTC" : String(v);
+
 function render(tpl, slug, rec) {
   const [title, name, version, score, g, desc, rules, verified] = rec;
   const findings = rules.length ? rules.map(([sev, rule]) => `<li><span class='sev'>${cap(sev)}</span> ${esc(rule)}</li>`).join("")
     : "<li>No findings from our static checks.</li>";
   const body = `<div class='sh'>${grade(esc(g))}<div class='min0'><h1 class='wrap'>${esc(title)}</h1><p class='mut sm wrap'>${esc(name)} · v${esc(version)} · ` +
-    `score ${esc(score)}/100${verified ? ` · tools verified ${esc(verified)}` : ""}</p></div></div><p class='wrap'>${esc(desc)}</p>` +
+    `score ${esc(score)}/100${verified ? ` · tools verified ${esc(when(verified))}` : ""}</p></div></div><p class='wrap'>${esc(desc)}</p>` +
     `<section class='card'><h2>Findings</h2><ul>${findings}</ul></section>` +
     `<p class='mut sm'>Tools as seen by an anonymous client: no credentials, MCP protocol ${PROBE_PROTOCOL}, client name "mcpwatch". ` +
     `A server that varies its tools by user may show your agent other tools. <a href='/probe'>How the index checks servers</a></p>`;

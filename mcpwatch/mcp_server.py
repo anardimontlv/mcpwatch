@@ -143,7 +143,7 @@ def check_server(args):
             "findings": [{"severity": f[0] if f[0] in ("critical", "high", "medium", "low") else "unknown", "rule": ident(f[1]),
                           "summary": RULE_TEXT.get(f[1], "Finding (see page_url).")}
                          for f in rec.get("f") or [] if isinstance(f, list) and len(f) == 3],
-            "auth": rec.get("a"), "tools_fingerprinted": len(rec.get("h") or {}), "last_verified": rec.get("vd"),
+            "auth": rec.get("a"), "tools_fingerprinted": len(rec.get("h") or {}), "last_verified": rec.get("vd"), "last_verified_at": rec.get("vt"),
             "page_url": f"{watch.BASE}/s/{slug}"}
 
 
