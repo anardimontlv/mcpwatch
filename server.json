@@ -8,12 +8,12 @@
     "source": "github"
   },
   "websiteUrl": "https://www.mcpwatch.io",
-  "version": "0.3.8",
+  "version": "0.3.9",
   "packages": [
     {
       "registryType": "pypi",
       "identifier": "mcpwatch-io",
-      "version": "0.3.8",
+      "version": "0.3.9",
       "transport": {
         "type": "stdio"
       }
