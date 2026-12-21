@@ -135,6 +135,7 @@ A lock entry looks like this:
 ```json
 "deepwiki": {
   "a": "open",
+  "approved": "2026-11-20",
   "g": "A",
   "h": { "ask_question": "ea6472274849", "read_wiki_structure": "b171c1beb87b" },
   "name": "example.deepwiki/mcp",
@@ -145,7 +146,9 @@ A lock entry looks like this:
 ```
 
 `h` is one fingerprint per tool, `a` the auth status, `g` the grade, `p` package versions and `vd` the last date
-the tools were observed live.
+the tools were observed live. `approved` is the date these exact tools were first locked: running `lock` again keeps
+it while the tools are unchanged and sets it to today when they changed, so it shows how old an approval is, and
+`git log -p mcpwatch.lock` shows every re-approval, who made it and which tool changed.
 
 ## 5. Check
 

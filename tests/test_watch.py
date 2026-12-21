@@ -189,8 +189,14 @@ class LockCheckEndToEnd(unittest.TestCase):
             self.addCleanup(setattr, watch, "BASE", old_base)
             self.assertEqual(watch.main(["lock", cfg, "--lock", lock]), 0)
             self.assertEqual(watch.main(["check", cfg, "--lock", lock]), 0)
+            today = json.load(open(lock))["servers"]["calc"]["approved"]
+            data = json.load(open(lock)); data["servers"]["calc"]["approved"] = "2026-01-01"; json.dump(data, open(lock, "w"))
+            self.assertEqual(watch.main(["lock", cfg, "--lock", lock]), 0)
+            self.assertEqual(json.load(open(lock))["servers"]["calc"]["approved"], "2026-01-01")  # same tools: approval kept
             build(tools_v2)  # the server silently rewrites its tool description
             self.assertEqual(watch.main(["check", cfg, "--lock", lock]), 1)
+            self.assertEqual(watch.main(["lock", cfg, "--lock", lock]), 0)
+            self.assertEqual(json.load(open(lock))["servers"]["calc"]["approved"], today)  # re-approved today
 
 
 class QuietHandler(SimpleHTTPRequestHandler):

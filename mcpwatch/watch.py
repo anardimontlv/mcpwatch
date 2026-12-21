@@ -219,6 +219,26 @@ def drift_items(locked, now, max_stale):
     return items
 
 
+APPROVED_KEYS = ("slug", "h", "live", "live_instr")  # what a reviewer approved; a change here restarts the approval
+
+
+def stamp_approved(now, lock_path):
+    """Set "approved" (UTC date) per server: kept from the existing lock while the approved tools are unchanged, today
+    when anything in APPROVED_KEYS changed. Git history of the lock then counts re-approvals."""
+    import datetime
+    today = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
+    try:
+        with open(lock_path, encoding="utf-8") as fh:
+            old = json.load(fh).get("servers") or {}
+    except (OSError, ValueError, AttributeError):
+        old = {}
+    for name, rec in now.items():
+        prev = old.get(name) if isinstance(old, dict) else None
+        kept = isinstance(prev, dict) and all(prev.get(k) == rec.get(k) for k in APPROVED_KEYS) and \
+            isinstance(prev.get("approved"), str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", prev["approved"]) and prev["approved"] <= today
+        rec["approved"] = prev["approved"] if kept else today
+
+
 def report_payload(servers, now):
     """What `report` sends: per server, its public index id (or None) and the scanner's rule codes. Nothing else."""
     from mcpwatch.scan import scan_server
@@ -356,6 +376,7 @@ def main(argv=None):
                     rec["live"], rec["live_instr"] = snapshot_tools(tools), instr  # instructions reach the client too
                 except Exception as e:
                     print(f"  live: could not read tools from {name}: {type(e).__name__}: {str(e)[:120]}", file=sys.stderr)
+        stamp_approved(now, a.lock)
         with open(a.lock, "w", encoding="utf-8") as fh:
             json.dump({"version": 1, "servers": now}, fh, indent=2, sort_keys=True)
         pinned = sum(1 for r in now.values() if r.get("h"))
