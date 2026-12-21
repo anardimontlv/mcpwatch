@@ -220,16 +220,30 @@ def post_devto(article):
 
 
 def changelog_releases(path):
-    """[(version, date or None, text)] from CHANGELOG.md headings '## <version>' or '## <version> (<YYYY-MM-DD>)'."""
+    """[(version, date or None, text)] from CHANGELOG.md headings '## <version>', '## <version> (<YYYY-MM-DD>)', either
+    optionally followed by ': <title>' (see changelog_title)."""
     import re
     try:
         text = open(path, encoding="utf-8").read()
     except OSError:
         return []
     out = []
-    for m in re.finditer(r"^## (\S+)(?: \((\d{4}-\d{2}-\d{2})\))?\n(.*?)(?=^## |\Z)", text, re.M | re.S):
+    for m in re.finditer(r"^## (\S+)(?: \((\d{4}-\d{2}-\d{2})\))?(?:: [^\n]*)?\n(.*?)(?=^## |\Z)", text, re.M | re.S):
         out.append((m.group(1), m.group(2), m.group(3).strip()))
     return out
+
+
+def changelog_title(path, version):
+    """The GitHub release title for this version: '<version>: <title>' from a heading '## <version> (<date>): <title>',
+    or just the version when the heading has no title."""
+    import re
+    v = version.lstrip("v")
+    try:
+        text = open(path, encoding="utf-8").read()
+    except OSError:
+        return v
+    m = re.search(rf"^## {re.escape(v)}(?: \(\d{{4}}-\d{{2}}-\d{{2}}\))?: ([^\n]+)$", text, re.M)
+    return f"{v}: {m.group(1).strip()[:100]}" if m else v
 
 
 def changelog_entry(path, version):

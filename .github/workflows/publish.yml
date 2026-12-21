@@ -57,4 +57,5 @@ jobs:
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           python -c "from mcpwatch.announce import changelog_entry as e; import sys; print(e('CHANGELOG.md', sys.argv[1]) or '')" "$GITHUB_REF_NAME" > notes.md
-          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "${GITHUB_REF_NAME#v}" --notes-file notes.md --verify-tag
+          TITLE=$(python -c "from mcpwatch.announce import changelog_title as t; import sys; print(t('CHANGELOG.md', sys.argv[1]))" "$GITHUB_REF_NAME")
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "$TITLE" --notes-file notes.md --verify-tag

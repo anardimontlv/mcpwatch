@@ -87,6 +87,19 @@ class Release(unittest.TestCase):
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         v = re.search(r'^version = "([^"]+)"', open(os.path.join(root, "pyproject.toml")).read(), re.M).group(1)  # no tomllib on 3.10
         self.assertIsNotNone(announce.changelog_entry(os.path.join(root, "CHANGELOG.md"), v), "add a CHANGELOG.md entry before tagging")
+        self.assertNotEqual(announce.changelog_title(os.path.join(root, "CHANGELOG.md"), v), v, "give the CHANGELOG heading a ': <title>'")
+
+    def test_release_title_from_changelog_heading(self):
+        from mcpwatch import announce
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "CHANGELOG.md")
+            open(p, "w").write("## 1.2.0 (2026-12-21): faster checks\nText A.\n\n## 1.1.0 (2026-12-01)\nText B.\n\n## 1.0.0: first\nText C.\n")
+            self.assertEqual(announce.changelog_title(p, "v1.2.0"), "1.2.0: faster checks")
+            self.assertEqual(announce.changelog_title(p, "v1.1.0"), "1.1.0")  # no title: just the version
+            self.assertEqual(announce.changelog_title(p, "v1.0.0"), "1.0.0: first")
+            self.assertEqual(announce.changelog_title(p, "v1.2"), "1.2")  # not a prefix match
+            self.assertEqual([e[:2] for e in announce.changelog_releases(p)], [("1.2.0", "2026-12-21"), ("1.1.0", "2026-12-01"), ("1.0.0", None)])
+            self.assertEqual(announce.changelog_entry(p, "v1.2.0"), "Text A.")  # a titled heading keeps its paragraph
 
 
 class WeeklyShipped(unittest.TestCase):
