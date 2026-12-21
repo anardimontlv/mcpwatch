@@ -359,7 +359,7 @@ def write_digests(results, out):
     with open(f"{out}/digests.jsonl", "w", encoding="utf-8") as fh:
         for r in sorted(results, key=lambda r: r["name"]):
             if r.get("tsd"):
-                fh.write(json.dumps({"name": r["name"], **r["tsd"], "version": r["version"]}, separators=(",", ":")) + "\n")
+                fh.write(json.dumps({"name": r["name"], **r["tsd"], "version": r["version"], "protocol": PROBE_PROTOCOL}, separators=(",", ":")) + "\n")
 
 
 def assess(s, do_probe=True):

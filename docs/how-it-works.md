@@ -140,7 +140,8 @@ Fingerprints are recorded only for servers whose status is `open`.
 Every daily scan also publishes [`/digests.jsonl`](https://www.mcpwatch.io/digests.jsonl): one row per server whose
 complete tool list we read (every `tools/list` page), with the
 [mcp-tool-set-digest/1](https://github.com/alexar76/mcp-tool-set-digest) contract digest (`digest`) and extras digest
-(`extras`, which covers `title` and `annotations`), the endpoint and the time of the read. HISTOR, CrawlCheck and the MCP
+(`extras`, which covers `title` and `annotations`), the endpoint, the time of the read (`read_at`, UTC) and the MCP
+protocol version we asked for (`protocol`, currently 2025-06-18). HISTOR, CrawlCheck and the MCP
 Transparency Log compute the same digest, so independent observers can compare their records row by row and catch each other's
 errors, ours included. The rows use the format of [HISTOR's peer cross-check](https://github.com/alexar76/histor/blob/main/docs/cross-check.md).
 

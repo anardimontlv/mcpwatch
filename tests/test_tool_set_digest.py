@@ -77,6 +77,7 @@ class PagedProbeTest(unittest.TestCase):
         # HISTOR's peer format: name, endpoint, digest (SRI), read_at (RFC 3339)
         self.assertEqual([(r["name"], r["endpoint"], r["digest"], r["read_at"][-1]) for r in rows],
                          [("io.x/full", "https://x.example.com/mcp", tsd.contract(t)[0], "Z")])
+        self.assertEqual(rows[0]["protocol"], index.PROBE_PROTOCOL)  # the MCP protocol version the reading used
 
     def test_unhashable_list_gets_no_digest(self):
         self.assertIsNone(index.tool_set_digests([{"description": "no name"}], "https://x.example.com/mcp"))
