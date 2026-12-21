@@ -3,6 +3,9 @@
 One short paragraph per release, headed `## <version> (<YYYY-MM-DD>)`. The release workflow posts it to Bluesky and
 Mastodon, and the weekly dev.to article lists the releases of that week.
 
+## 0.3.8 (2026-12-21)
+`mcpwatch lock` now records `approved`, the date the current tools were first locked: it is kept while the tools stay the same and resets when a change is re-approved, so the lock shows how old an approval is and its git history counts re-approvals. The index records the UTC time of each tool reading, shown on server pages and returned by `check_server` as `last_verified_at`, and the rug-pull radar labels hosts that have stopped answering as offline, with the last day they answered.
+
 ## 0.3.7 (2026-12-17)
 New `mcpwatch gateway`: one local endpoint in front of your MCP servers, local or remote, that keeps tokens out of client configs, serves only the tools you approved (a changed tool is blocked even if the client never lists it), refuses servers graded below your minimum unless you allow specific tools, and logs every tool call. `mcpwatch report --local` adds developer machines (Claude Code, Claude Desktop, Cursor, VS Code, Windsurf) to the team org view, and `guard` now checks a server's current tools before forwarding a call.
 
