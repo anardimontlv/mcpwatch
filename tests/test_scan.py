@@ -410,7 +410,7 @@ class ProbeEtiquetteTest(unittest.TestCase):
         f = index.freshness(dark, res[:19] + [{"verified": "2026-12-13"}] + res[20:], "2026-12-16", 100, [], {"dark.example": 240.4, "live.example": 900})
         self.assertEqual((f["offline_probe_seconds"], f["offline_share"]), (240, 0.0501))  # 240.4 / (100 s x 48 workers)
         html = index.fresh_html(f)
-        self.assertIn("<strong>Offline hosts:</strong> dark.example (20 servers, last answered 2026-12-13)", html)
+        self.assertIn("<strong>Offline hosts:</strong> dark.example (20 of 22 servers, last answered 2026-12-13)", html)
         self.assertIn("used 240 s, 5.0% of this run's worker time", html)
         self.assertEqual(index.fresh_html(None), "")
         self.assertEqual(index.fresh_html({"date": "2026-12-16", "probe_seconds": 1, "max_age_days": 16, "hosts": []}), "")  # old format

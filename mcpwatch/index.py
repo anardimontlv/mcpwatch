@@ -752,8 +752,10 @@ def fresh_html(scan):
     table = ("<table><thead><tr><th>Host</th><th class='n'>Servers</th><th class='n'>Not probed (oldest)</th>"
              f"<th class='n'>Not answering (oldest)</th></tr></thead><tbody>{rows}</tbody></table>") if rows else ""
     dark = [e for e in scan["hosts"] if e.get("offline_last_answered")]
+    # the rest of a host's servers never listed tools to us (e.g. login required), so "2 servers" alone misleads
+    count = lambda e: f"{e['unreachable']:,}" if e["unreachable"] == e["servers"] else f"{e['unreachable']:,} of {e['servers']:,}"
     if dark:
-        table = (f"<p><strong>Offline hosts:</strong> " + ", ".join(f"{esc(e['host'])} ({e['unreachable']:,} servers, last answered "
+        table = (f"<p><strong>Offline hosts:</strong> " + ", ".join(f"{esc(e['host'])} ({count(e)} servers, last answered "
                  f"{esc(e['offline_last_answered'])})" for e in dark) + ". None of their servers answered for "
                  f"{OFFLINE_DAYS}+ days; their pages show the last tools we read. Probing them used "
                  f"{scan.get('offline_probe_seconds', 0):,} s, {scan.get('offline_share', 0):.1%} of this run's worker time.</p>") + table
