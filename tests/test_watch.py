@@ -1,4 +1,4 @@
-import json, os, tempfile, threading, unittest
+import contextlib, io, json, os, tempfile, threading, unittest
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from mcpwatch.watch import diff, config_keys, registry_keys, pkg_key, fingerprints
@@ -163,6 +163,18 @@ class TrackTest(unittest.TestCase):
         self.assertEqual(compact(r)["v"], "1.2.3")
 
 
+class ApprovalAgeTest(unittest.TestCase):
+    def test_age_text(self):
+        import datetime
+        from mcpwatch.watch import approval_age
+        today = datetime.datetime.now(datetime.timezone.utc).date()
+        self.assertEqual(approval_age(str(today)), f"approved {today} (today)")
+        self.assertEqual(approval_age(str(today - datetime.timedelta(days=1))), f"approved {today - datetime.timedelta(days=1)} (1 day ago)")
+        self.assertEqual(approval_age(str(today - datetime.timedelta(days=60))), f"approved {today - datetime.timedelta(days=60)} (60 days ago)")
+        for bad in (None, "", "2999-01-01", "<b>"):
+            self.assertIsNone(approval_age(bad), bad)
+
+
 class LockCheckEndToEnd(unittest.TestCase):
     def test_lock_then_drift(self):
         from mcpwatch import index, watch
@@ -194,7 +206,10 @@ class LockCheckEndToEnd(unittest.TestCase):
             self.assertEqual(watch.main(["lock", cfg, "--lock", lock]), 0)
             self.assertEqual(json.load(open(lock))["servers"]["calc"]["approved"], "2026-01-01")  # same tools: approval kept
             build(tools_v2)  # the server silently rewrites its tool description
-            self.assertEqual(watch.main(["check", cfg, "--lock", lock]), 1)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(watch.main(["check", cfg, "--lock", lock]), 1)
+            self.assertEqual(out.getvalue().count("calc: approved 2026-01-01 ("), 1)  # once per drifting server
             self.assertEqual(watch.main(["lock", cfg, "--lock", lock]), 0)
             self.assertEqual(json.load(open(lock))["servers"]["calc"]["approved"], today)  # re-approved today
 

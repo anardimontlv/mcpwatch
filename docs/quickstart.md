@@ -148,7 +148,8 @@ A lock entry looks like this:
 `h` is one fingerprint per tool, `a` the auth status, `g` the grade, `p` package versions and `vd` the last date
 the tools were observed live. `approved` is the date these exact tools were first locked: running `lock` again keeps
 it while the tools are unchanged and sets it to today when they changed, so it shows how old an approval is, and
-`git log -p mcpwatch.lock` shows every re-approval, who made it and which tool changed.
+`git log -p mcpwatch.lock` shows every re-approval, who made it and which tool changed. When `check` finds drift on a server, it
+prints that server's approval age once, e.g. `calc: approved 2026-10-22 (60 days ago)`.
 
 ## 5. Check
 

@@ -239,6 +239,17 @@ def stamp_approved(now, lock_path):
         rec["approved"] = prev["approved"] if kept else today
 
 
+def approval_age(approved):
+    """'approved 2026-10-22 (60 days ago)' for a lock entry's approved date, or None if missing or malformed."""
+    import datetime
+    try:
+        d = datetime.date.fromisoformat(str(approved))
+    except ValueError:
+        return None
+    n = (datetime.datetime.now(datetime.timezone.utc).date() - d).days
+    return None if n < 0 else f"approved {d} ({'today' if n == 0 else f'{n} day' + ('s' if n != 1 else '') + ' ago'})"
+
+
 def report_payload(servers, now):
     """What `report` sends: per server, its public index id (or None) and the scanner's rule codes. Nothing else."""
     from mcpwatch.scan import scan_server
@@ -413,10 +424,14 @@ def main(argv=None):
             for sev, kind, tool, lines in found:
                 items.append({"server": name, "sev": sev, "kind": kind, "detail": tool})
                 diffs[(name, tool)] = lines
+    aged = set()
     for i in items:
         print(f"  [{i['sev'].upper():8}] {i['server']}: {i['kind']} {i['detail']}")
         for l in diffs.get((i["server"], i["detail"]), [])[:60]:
             print(f"      {l}")
+        if i["server"] not in aged and (age := approval_age((locked.get(i["server"]) or {}).get("approved"))):
+            aged.add(i["server"])  # once per server: how old the approval this drift breaks is
+            print(f"      {i['server']}: {age}")
     drift = any(i["sev"] in ("high", "medium") for i in items)
     print(f"mcpwatch: {'DRIFT DETECTED' if drift else 'no drift'} across {len(now)} server(s)")
     return 1 if drift else 0
