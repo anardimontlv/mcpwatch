@@ -7,6 +7,7 @@ Remote servers get a read-only MCP handshake + tools/list (no tool is ever calle
 Package servers get static checks only: third-party code is never run.
 """
 import argparse, html, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request, urllib.robotparser
+from mcpwatch import __version__
 from datetime import datetime, timezone
 import hashlib, http.client, ipaddress, socket, threading
 from urllib.parse import urlsplit
@@ -289,7 +290,7 @@ def _probe(url):
     sid = None
     try:
         init, sid = rpc(url, deadline=dl, body={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
-            "protocolVersion": PROBE_PROTOCOL, "capabilities": {}, "clientInfo": {"name": "mcpwatch", "version": "0.1"}}})
+            "protocolVersion": PROBE_PROTOCOL, "capabilities": {}, "clientInfo": {"name": "mcpwatch", "version": __version__}}})
         if not init or "error" in init:
             return "down", [], False
         try:

@@ -5,12 +5,13 @@ their configured command and env, and calls remote servers with their configured
 your environment). Nothing is sent to mcpwatch.
 """
 import json, os, queue, re, subprocess, threading, time, unicodedata, urllib.error, urllib.request
+from mcpwatch import __version__
 from mcpwatch.index import sse_response
 from mcpwatch.watch import tool_hash
 
 PROTOCOL = "2025-06-18"
 INIT = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
-        "params": {"protocolVersion": PROTOCOL, "capabilities": {}, "clientInfo": {"name": "mcpwatch", "version": "0.3"}}}
+        "params": {"protocolVersion": PROTOCOL, "capabilities": {}, "clientInfo": {"name": "mcpwatch", "version": __version__}}}
 MAX_PAGES = 20
 
 
