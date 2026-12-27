@@ -50,6 +50,8 @@ CONFIGS = [
     cfg(a={"command": "npx", "args": ["good@1.TGZ"]}, b={"command": "npx", "args": ["good@1.0.0-beta.2"]}, c={"command": "npx", "args": ["good@>=1 <2 || 3.x"]},
         d={"command": "npx", "args": ["good@a.b"]}, e={"command": "uvx", "args": ["good >= 1 , < 2"]}, f={"command": "uvx", "args": ["good==1 ==2"]},
         g={"command": "npx", "args": ["good@" + "1" * 120]}, h={"command": "uvx", "args": ["good" + " ==1" * 300 + " !"]}),
+    cfg(a={"command": "uvx", "args": ["good@evil"]}, b={"command": "uvx", "args": ["good@evil.whl"]}, c={"command": "uvx", "args": ["good@1.0rc1"]},
+        d={"command": "uvx", "args": ["good@2!1.0.post1+local.7"]}, e={"command": "npx", "args": ["good@1.zip"]}, f={"command": "uvx", "args": ["good@.."]}),
     cfg(a={"command": "uvx", "args": ["mcp_server_git==0.6.2"]}, b={"command": "uvx", "args": ["--from", "x", "Mcp-Server[extra]"]},
         c={"command": "pipx", "args": ["run", "mcp-server-git"]}, d={"command": "pipx", "args": ["run", "--spec", "x", "y"]},
         e={"command": "pipx", "args": ["run"]}, f={"command": "uvx", "args": ["pkg@1.0"]}, g={"command": "uvx", "args": ["a~=1", "b"]}),

@@ -468,11 +468,16 @@ class WindowsAndPipxTest(unittest.TestCase):
         self.assertEqual(config_keys({"command": "npm", "args": ["exec", "--", "good", "--flag"]}), ["npm:good"])
         self.assertEqual(config_keys({"command": "uvx", "args": ["--from", "pkg", "tool"]}), ["pypi:pkg"])
         self.assertEqual(config_keys({"command": "uvx", "args": ["bad", "--from", "good", "z"]}), ["pypi:bad"])  # after the tool: the tool's args
+        for spec in ["good@evil", "good@..", "good@evil.whl", "good@evil.zip", "good@1.0.whl"]:
+            self.assertEqual(config_keys({"command": "uvx", "args": [spec]}), [], spec)
+        for spec in ["good@1.0", "good@1.0rc1", "good@2!1.0.post1+local.7", "good@latest"]:
+            self.assertEqual(config_keys({"command": "uvx", "args": [spec]}), ["pypi:good"], spec)
         for sfx in ["1.TGZ", "1.Tar", "x.tar.gz", "1.0.0-x.tgz", "next.tgz", "a.b"]:
             self.assertEqual(config_keys({"command": "npx", "args": [f"good@{sfx}"]}), [], sfx)
         import time  # no catastrophic backtracking: long hostile specs are refused fast
         t0 = time.monotonic()
-        for spec in ["good" + " ==1" * 5000 + " !", "good" + "==1 " * 5000 + "!", "good@" + "1 " * 5000 + "!"]:
+        for spec in ["good" + " ==1" * 5000 + " !", "good" + "==1 " * 5000 + "!", "good@" + "1 " * 5000 + "!",
+                     "good@1" + "rc" * 49 + "!", "good@1" + "-rc1" * 24 + "!"]:
             config_keys({"command": "uvx" if "@" not in spec else "npx", "args": [spec]})
         self.assertLess(time.monotonic() - t0, 1.0)
         for cfg in [{"command": "npx", "args": ["good@bad.tgz"]}, {"command": "npx", "args": ["good@./x"]}, {"command": "npx", "args": ["good@.hidden"]},

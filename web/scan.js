@@ -634,8 +634,9 @@
   const NPM_VER = String.raw`(?:\^|~|[<>]=?|=)?v?(?:\d+|[xX*])(?:\.(?:\d+|[xX*])){0,2}(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?`;
   const NPM_SUFFIX = new RegExp(String.raw`^(?:[A-Za-z][A-Za-z0-9-]*|\*|${NPM_VER}(?:(?: +| *\|\| *| - )${NPM_VER})*)$`);
   const PEP440 = String.raw`(?:===|==|!=|<=|>=|~=|<|>) *[A-Za-z0-9.*+!-]+`;
-  const PYPI_SUFFIX = new RegExp(String.raw`^(?:@[A-Za-z0-9.+!-]+| *${PEP440}(?: *, *${PEP440})*)?$`);
-  const TARBALL = /\.(tgz|tar\.gz|tar)$/i;
+  const PEP440_VER = String.raw`v?(?:\d+!)?\d+(?:\.\d+)*(?:[-_.]?(?:alpha|beta|preview|pre|rc|a|b|c)\d*)?(?:[-_.]?(?:post|rev|r)\d*)?(?:[-_.]?dev\d*)?(?:\+[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*)?`;
+  const PYPI_SUFFIX = new RegExp(String.raw`^(?:@(?:latest|${PEP440_VER})| *${PEP440}(?: *, *${PEP440})*)?$`);
+  const TARBALL = /\.(tgz|tar\.gz|tar|whl|zip|tar\.bz2|tar\.xz)$/i;
   const suffixOk = (s, re) => s.length <= 100 && !TARBALL.test(s) && re.test(s);
   function runnerKeys(exe, args, plain, npmExec, env) {
     if (isDict(env) && [...env.keys()].some((k) => RUNNER_ENV.test(String(k).toUpperCase()))) return [];

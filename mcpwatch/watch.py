@@ -84,8 +84,9 @@ RUNNER_ENV = re.compile(r"^(NPM_CONFIG_|BUN_|UV_|PIP_|PIPX_|YARN_|PNPM_|COREPACK
 _NPM_VER = r"(?:\^|~|[<>]=?|=)?v?(?:\d+|[xX*])(?:\.(?:\d+|[xX*])){0,2}(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?"
 NPM_SUFFIX = re.compile(rf"[A-Za-z][A-Za-z0-9-]*|\*|{_NPM_VER}(?:(?: +| *\|\| *| - ){_NPM_VER})*")
 _PEP440 = r"(?:===|==|!=|<=|>=|~=|<|>) *[A-Za-z0-9.*+!-]+"
-PYPI_SUFFIX = re.compile(rf"(?:@[A-Za-z0-9.+!-]+| *{_PEP440}(?: *, *{_PEP440})*)?")
-TARBALL = re.compile(r"\.(tgz|tar\.gz|tar)$", re.I)
+_PEP440_VER = r"v?(?:\d+!)?\d+(?:\.\d+)*(?:[-_.]?(?:alpha|beta|preview|pre|rc|a|b|c)\d*)?(?:[-_.]?(?:post|rev|r)\d*)?(?:[-_.]?dev\d*)?(?:\+[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*)?"
+PYPI_SUFFIX = re.compile(rf"(?:@(?:latest|{_PEP440_VER})| *{_PEP440}(?: *, *{_PEP440})*)?")
+TARBALL = re.compile(r"\.(tgz|tar\.gz|tar|whl|zip|tar\.bz2|tar\.xz)$", re.I)  # archives: a file, not a registry release
 SPEC_MAX = 100
 
 
