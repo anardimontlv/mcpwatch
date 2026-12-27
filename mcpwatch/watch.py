@@ -86,6 +86,8 @@ def config_keys(cfg):
     if exe == "cmd" and len(args) >= 2 and args[0].lower() == "/c":  # Windows: `cmd /c npx -y pkg`
         exe = args[1].replace("\\", "/").rsplit("/", 1)[-1].removesuffix(".cmd").removesuffix(".exe")
         args = args[2:]
+    if (exe in {"pnpm", "yarn"} and args[:1] == ["dlx"]) or (exe == "npm" and args[:1] in (["exec"], ["x"])):
+        exe, args = "npx", args[1:]  # same unwrap as scan.scan_server
     plain = [a for a in args if not a.startswith("-")]
     if exe in {"npx", "bunx", "pnpx"} and plain:
         return [pkg_key("npm", plain[0])]

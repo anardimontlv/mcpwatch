@@ -176,6 +176,8 @@ def scan_server(name, cfg):
     if exe == "cmd" and len(args) >= 2 and args[0].lower() == "/c" and not any(re.search(r"[&|<>^]", x) for x in args[1:]):
         exe = args[1].replace("\\", "/").rsplit("/", 1)[-1].removesuffix(".cmd").removesuffix(".exe")
         args = args[2:]
+    if (exe in {"pnpm", "yarn"} and args[:1] == ["dlx"]) or (exe == "npm" and args[:1] in (["exec"], ["x"])):
+        exe, args = "npx", args[1:]  # `pnpm dlx pkg`, `yarn dlx pkg`, `npm exec pkg` run a package like npx does
     if exe in RUNNERS:
         plain = [x for x in args if not x.startswith("-")]
         pkg = first_package(args[args.index(plain[1]):] if exe == "pipx" and len(plain) > 1 and plain[0] == "run" else args)

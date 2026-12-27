@@ -497,6 +497,9 @@
       rexe = removeSuffix(removeSuffix(rpartition(args[1].replace(/\\/g, "/"), "/")[2], ".cmd"), ".exe");
       rargs = args.slice(2);
     }
+    if ((["pnpm", "yarn"].includes(rexe) && rargs[0] === "dlx") || (rexe === "npm" && ["exec", "x"].includes(rargs[0]))) {
+      rexe = "npx"; rargs = rargs.slice(1); // `pnpm dlx pkg`, `yarn dlx pkg`, `npm exec pkg` run a package like npx does
+    }
     if (RUNNERS.has(rexe)) {
       const plain = rargs.filter((a) => !a.startsWith("-"));
       const scanArgs = rexe === "pipx" && plain.length > 1 && plain[0] === "run" ? rargs.slice(rargs.indexOf(plain[1])) : rargs;
@@ -633,6 +636,7 @@
     const base = (c) => removeSuffix(removeSuffix(c.replace(/\\/g, "/").split("/").pop(), ".cmd"), ".exe");
     let exe = base(cmd);
     if (exe === "cmd" && args.length >= 2 && args[0].toLowerCase() === "/c") { exe = base(args[1]); args = args.slice(2); }
+    if ((["pnpm", "yarn"].includes(exe) && args[0] === "dlx") || (exe === "npm" && ["exec", "x"].includes(args[0]))) { exe = "npx"; args = args.slice(1); }
     const plain = args.filter((a) => !a.startsWith("-"));
     if (["npx", "bunx", "pnpx"].includes(exe) && plain.length) return [pkgKey("npm", plain[0])];
     if (["uvx", "pipx"].includes(exe) && plain.length) {

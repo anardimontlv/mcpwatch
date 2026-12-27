@@ -445,6 +445,16 @@ class WindowsAndPipxTest(unittest.TestCase):
         self.assertEqual(config_keys({"command": "cmd", "args": ["/c", "npx", "-y", "@scope/srv@1.2"]}), ["npm:@scope/srv"])
 
 
+    def test_pnpm_yarn_npm_exec_runners(self):
+        from mcpwatch.watch import config_keys
+        for cmd, args in [("pnpm", ["dlx", "@playwright/mcp@latest"]), ("yarn", ["dlx", "@playwright/mcp@latest"]),
+                          ("npm", ["exec", "--", "@playwright/mcp@latest"]), ("npm", ["x", "-y", "@playwright/mcp@latest"])]:
+            self.assertEqual(rules(scan_server("p", {"command": cmd, "args": args})), {"MW002"}, cmd)
+            self.assertEqual(config_keys({"command": cmd, "args": args}), ["npm:@playwright/mcp"], cmd)
+        self.assertEqual(rules(scan_server("p", {"command": "pnpm", "args": ["dlx", "@playwright/mcp@0.0.41"]})), set())
+        self.assertEqual(config_keys({"command": "pnpm", "args": ["install"]}), [])
+
+
 class ProbeIdentityOnPages(unittest.TestCase):
     def test_server_pages_state_the_protocol_the_probe_sends(self):
         import os, re
