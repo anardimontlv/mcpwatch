@@ -86,16 +86,27 @@ def config_keys(cfg):
     if exe == "cmd" and len(args) >= 2 and args[0].lower() == "/c":  # Windows: `cmd /c npx -y pkg`
         exe = args[1].replace("\\", "/").rsplit("/", 1)[-1].removesuffix(".cmd").removesuffix(".exe")
         args = args[2:]
-    if (exe in {"pnpm", "yarn"} and args[:1] == ["dlx"]) or (exe == "npm" and args[:1] in (["exec"], ["x"])):
+    npm_exec = exe == "npm" and args[:1] in (["exec"], ["x"])
+    if npm_exec or (exe in {"pnpm", "yarn"} and args[:1] == ["dlx"]):
         exe, args = "npx", args[1:]  # same unwrap as scan.scan_server
+    env = [str(k).upper() for k in cfg["env"]] if isinstance(cfg.get("env"), dict) else []
     plain = [a for a in args if not a.startswith("-")]
+    # Fail closed (no key, so the hook asks) whenever the package that actually runs could differ from the name we'd
+    # look up: a flag before it (--package=x, -p x, --registry, --default-index), or a registry override in the env.
     if exe in {"npx", "bunx", "pnpx"} and plain:
-        # a flag before the package (--package=x, -p x, --call, --registry) can make it run something other than plain[0]
-        if any(a not in {"-y", "--yes", "--"} for a in args[:args.index(plain[0])]):
+        head = args[:args.index(plain[0])]
+        if npm_exec:  # npm parses its own flags anywhere before a literal `--`
+            head = [a for a in (args[:args.index("--")] if "--" in args else args) if a.startswith("-")]
+        if any(a not in {"-y", "--yes", "--"} for a in head) or any(k.startswith("NPM_CONFIG_") for k in env):
             return []
         return [pkg_key("npm", plain[0])]
     if exe in {"uvx", "pipx"} and plain:
-        return [pkg_key("pypi", plain[-1] if exe == "pipx" and plain[0] == "run" and len(plain) > 1 else plain[0])]
+        pkg = plain[-1] if exe == "pipx" and plain[0] == "run" and len(plain) > 1 else plain[0]
+        head = [a for a in args[:args.index(pkg)] if a.startswith("-")]
+        if any(a not in {"--from", "-q", "--quiet"} for a in head) or \
+                any(k.startswith(("UV_INDEX", "UV_DEFAULT_INDEX", "UV_EXTRA_INDEX", "UV_FIND_LINKS", "PIP_INDEX", "PIP_EXTRA_INDEX", "PIP_FIND_LINKS")) for k in env):
+            return []
+        return [pkg_key("pypi", pkg)]
     if exe in {"docker", "podman"}:
         return [pkg_key("oci", a) for a in plain[1:] if "/" in a or ":" in a][-1:]  # shortcut: last image-looking arg; ok for `docker run [flags] image`
     return []

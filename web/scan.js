@@ -636,15 +636,24 @@
     const base = (c) => removeSuffix(removeSuffix(c.replace(/\\/g, "/").split("/").pop(), ".cmd"), ".exe");
     let exe = base(cmd);
     if (exe === "cmd" && args.length >= 2 && args[0].toLowerCase() === "/c") { exe = base(args[1]); args = args.slice(2); }
-    if ((["pnpm", "yarn"].includes(exe) && args[0] === "dlx") || (exe === "npm" && ["exec", "x"].includes(args[0]))) { exe = "npx"; args = args.slice(1); }
+    const npmExec = exe === "npm" && ["exec", "x"].includes(args[0]);
+    if (npmExec || (["pnpm", "yarn"].includes(exe) && args[0] === "dlx")) { exe = "npx"; args = args.slice(1); }
+    const envRaw = get(cfg, "env", null);
+    const env = isDict(envRaw) ? [...envRaw.keys()].map((k) => String(k).toUpperCase()) : [];
     const plain = args.filter((a) => !a.startsWith("-"));
+    // Fail closed (no key) whenever the package that runs could differ from the name we'd look up: see watch.py config_keys
     if (["npx", "bunx", "pnpx"].includes(exe) && plain.length) {
-      // a flag before the package (--package=x, -p x, --call, --registry) can make it run something other than plain[0]
-      if (args.slice(0, args.indexOf(plain[0])).some((a) => !["-y", "--yes", "--"].includes(a))) return [];
+      let head = args.slice(0, args.indexOf(plain[0]));
+      if (npmExec) head = (args.includes("--") ? args.slice(0, args.indexOf("--")) : args).filter((a) => a.startsWith("-"));
+      if (head.some((a) => !["-y", "--yes", "--"].includes(a)) || env.some((k) => k.startsWith("NPM_CONFIG_"))) return [];
       return [pkgKey("npm", plain[0])];
     }
     if (["uvx", "pipx"].includes(exe) && plain.length) {
-      return [pkgKey("pypi", exe === "pipx" && plain[0] === "run" && plain.length > 1 ? plain[plain.length - 1] : plain[0])];
+      const pkg = exe === "pipx" && plain[0] === "run" && plain.length > 1 ? plain[plain.length - 1] : plain[0];
+      const head = args.slice(0, args.indexOf(pkg)).filter((a) => a.startsWith("-"));
+      const idx = ["UV_INDEX", "UV_DEFAULT_INDEX", "UV_EXTRA_INDEX", "UV_FIND_LINKS", "PIP_INDEX", "PIP_EXTRA_INDEX", "PIP_FIND_LINKS"];
+      if (head.some((a) => !["--from", "-q", "--quiet"].includes(a)) || env.some((k) => idx.some((p) => k.startsWith(p)))) return [];
+      return [pkgKey("pypi", pkg)];
     }
     if (["docker", "podman"].includes(exe)) return plain.slice(1).filter((a) => a.includes("/") || a.includes(":")).map((a) => pkgKey("oci", a)).slice(-1);
     return [];

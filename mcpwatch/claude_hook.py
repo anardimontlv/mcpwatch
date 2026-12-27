@@ -119,11 +119,16 @@ def segments(command):
 
 def _one(sub, rest):
     """The config one `claude mcp <sub> ...` creates. Raises Unparsed if its arguments don't say."""
-    pos, j = [], 0
+    pos, env, j = [], {}, 0
     while j < len(rest):
         t = rest[j]
-        if t in OPT_WITH_VALUE:
-            j += 2
+        inline = t.startswith(("--env=", "-e="))
+        if t in OPT_WITH_VALUE or inline:
+            if inline or t in {"-e", "--env"}:  # keep env values: config_keys reads registry overrides in them
+                kv = t.split("=", 1)[1] if inline else (rest[j + 1] if j + 1 < len(rest) else "")
+                k, _, v = kv.partition("=")
+                env[k] = v
+            j += 1 if inline else 2
             continue
         if t.startswith("-") and t != "--" and not pos:
             j += 1  # a flag before the name
@@ -141,7 +146,8 @@ def _one(sub, rest):
         return cfg
     if len(pos) < 2:
         raise Unparsed()
-    return {"url": pos[1]} if re.match(r"https?://", pos[1]) else {"command": pos[1], "args": pos[2:]}
+    cfg = {"url": pos[1]} if re.match(r"https?://", pos[1]) else {"command": pos[1], "args": pos[2:]}
+    return {**cfg, "env": env} if env else cfg
 
 
 def mcp_add_configs(command):

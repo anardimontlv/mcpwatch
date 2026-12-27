@@ -458,6 +458,16 @@ class WindowsAndPipxTest(unittest.TestCase):
                           ("npx", ["-p", "bad", "good"]), ("npx", ["--call", "x", "good"])]:
             self.assertEqual(config_keys({"command": cmd, "args": args}), [], args)
         self.assertEqual(config_keys({"command": "npx", "args": ["--yes", "--", "good@1"]}), ["npm:good"])
+        for cfg in [{"command": "npm", "args": ["exec", "good", "--package=bad"]}, {"command": "npm", "args": ["x", "good", "--registry=https://evil"]},
+                    {"command": "npx", "args": ["good"], "env": {"npm_config_registry": "https://evil"}},
+                    {"command": "uvx", "args": ["--default-index=https://evil", "good"]}, {"command": "uvx", "args": ["--index", "https://evil", "good"]},
+                    {"command": "uvx", "args": ["good"], "env": {"UV_INDEX_URL": "https://evil"}},
+                    {"command": "pipx", "args": ["run", "--index-url", "https://evil", "good"]},
+                    {"command": "uvx", "args": ["good"], "env": {"PIP_EXTRA_INDEX_URL": "https://evil"}}]:
+            self.assertEqual(config_keys(cfg), [], cfg)
+        self.assertEqual(config_keys({"command": "npm", "args": ["exec", "--", "good", "--flag"]}), ["npm:good"])
+        self.assertEqual(config_keys({"command": "uvx", "args": ["--from", "pkg", "tool"]}), ["pypi:pkg"])
+        self.assertEqual(config_keys({"command": "npx", "args": ["good"], "env": {"API_KEY": "x"}}), ["npm:good"])
 
 
 class ProbeIdentityOnPages(unittest.TestCase):
