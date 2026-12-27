@@ -8,7 +8,7 @@ What it does for every server in the config:
   * Credentials stay here. Tokens in the server's env/headers (${VAR}) are expanded from the gateway's environment
     only; your MCP client connects with a local gateway token and never sees them.
   * Only approved tools. Tools whose description, schema or any field changed since `mcpwatch lock --live`, and new
-    tools, are removed from tools/list and their calls refused (rug pulls blocked live). Server instructions are
+    tools, are removed from tools/list and their calls refused (rug pulls blocked at the next read, at most 5 minutes after the change). Server instructions are
     served as approved.
   * Grades become rules. With --min-grade, a server the public index grades below it is refused, unless its config
     lists "allow_tools": [...]; then only those (approved) tools pass, so a flagged server can still be used narrowly.

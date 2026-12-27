@@ -56,5 +56,8 @@ whole server is refused by policy). Argument names are logged, values never are.
 
 - Answers come back as JSON. Server-initiated messages (sampling, roots, progress notifications) are not relayed: a
   server request gets a "not supported" error so the server doesn't hang.
+- A change is caught at the next read, not the instant it happens. A call is forwarded only if the gateway itself read
+  the server's tool list in the last 5 minutes, so a tool that changes inside that window can still be called once or
+  more before the next read blocks it. Closing that gap entirely would need the server's cooperation.
 - Grades are read when the gateway starts; restart it to pick up a new day's grades.
 - Loopback only, no TLS: one gateway per developer machine. A shared team gateway needs TLS and per-user tokens.

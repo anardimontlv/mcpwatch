@@ -121,7 +121,8 @@ mcpwatch gateway .mcp.json --client-config      # the config your MCP client use
 
 - **Credentials stay in the gateway.** `${VAR}` tokens in a server's env or headers are expanded from the gateway's
   environment; the client connects with a local gateway token and never sees them.
-- **Only approved tools.** Changed or new tools are removed and their calls refused, for remote servers too.
+- **Only approved tools.** Changed or new tools are removed and their calls refused, for remote servers too. The
+  gateway re-reads each server's tools at least every 5 minutes, so a change is blocked at the next read.
 - **Grades become rules.** With `--min-grade`, a server graded below it is refused unless its config lists
   `"allow_tools": [...]`; then only those tools pass, so a flagged server can still be used narrowly.
 - **Every tool call is logged** (`~/.mcpwatch/gateway.jsonl`): server, tool, argument names, allowed or blocked,
