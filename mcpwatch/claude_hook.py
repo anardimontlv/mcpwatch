@@ -141,15 +141,14 @@ def _one(sub, rest):
         name, eq, val = t.partition("=") if t.startswith("--") else (t[:2], "", t[2:])
         if t in OPT_FLAG:
             j += 1
-        elif name in OPT_WITH_VALUE:
+        elif name in OPT_WITH_VALUE or name in OPT_MULTI:
+            if not (eq or val) and (j + 1 >= len(rest) or rest[j + 1].startswith("-")):
+                raise Unparsed()  # an option missing its value: the CLI would read this differently than we can
+            vals = [val] if (eq or val) else [rest[j + 1]]
             j += 1 if (eq or val) else 2
-        elif name in OPT_MULTI:
-            vals = [val] if (eq or val) else []
-            j += 1
-            if not vals:
-                while j < len(rest) and not rest[j].startswith("-"):
-                    vals.append(rest[j])
-                    j += 1
+            while name in OPT_MULTI and not (eq or val) and j < len(rest) and not rest[j].startswith("-"):
+                vals.append(rest[j])
+                j += 1
             if name in {"-e", "--env"}:
                 for kv in vals:
                     add_env(kv)

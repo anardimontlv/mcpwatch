@@ -627,8 +627,12 @@
   }
   // Throws (like shlex.split) on an unclosed quote in a string "args".
   // Port of watch.py RUNNER_ENV / SPEC_SUFFIX_BAD / runner_keys: only simple runner shapes get a key (fail closed)
-  const RUNNER_ENV = /^(NPM_CONFIG_|BUN_|UV_|PIP_|PIPX_|YARN_|PNPM_|COREPACK_|LD_|DYLD_)|^(PATH|HOME|XDG_CONFIG_HOME|XDG_CACHE_HOME|NODE_OPTIONS|NODE_PATH|NODE_EXTRA_CA_CERTS|PYTHONPATH|PYTHONHOME|PYTHONSTARTUP)$/;
-  const SPEC_SUFFIX_BAD = /[:/\\\s]/;
+  const RUNNER_ENV = new RegExp("^(NPM_CONFIG_|BUN_|UV_|PIP_|PIPX_|YARN_|PNPM_|COREPACK_|LD_|DYLD_)|" +
+    "^(PATH|HOME|USERPROFILE|APPDATA|LOCALAPPDATA|HOMEDRIVE|HOMEPATH|XDG_CONFIG_HOME|XDG_CONFIG_DIRS|XDG_CACHE_HOME|XDG_DATA_HOME|" +
+    "NODE_OPTIONS|NODE_PATH|NODE_EXTRA_CA_CERTS|NODE_TLS_REJECT_UNAUTHORIZED|PYTHONPATH|PYTHONHOME|PYTHONSTARTUP|" +
+    "HTTP_PROXY|HTTPS_PROXY|ALL_PROXY|SSL_CERT_FILE|SSL_CERT_DIR|REQUESTS_CA_BUNDLE|CURL_CA_BUNDLE)$");
+  const NPM_SUFFIX = /^(?![.])[A-Za-z0-9.^~<>=*|+ -]+(?<!\.tgz)(?<!\.tar)(?<!\.gz)$/;
+  const PYPI_SUFFIX = /^(@[A-Za-z0-9.+!-]+|(\s*(===|==|!=|<=|>=|~=|<|>)\s*[A-Za-z0-9.*+!-]+\s*,?)+)?$/;
   function runnerKeys(exe, args, plain, npmExec, env) {
     if (isDict(env) && [...env.keys()].some((k) => RUNNER_ENV.test(String(k).toUpperCase()))) return [];
     if (["npx", "bunx", "pnpx"].includes(exe)) {
@@ -637,27 +641,28 @@
       let head = args.slice(0, args.indexOf(spec));
       if (npmExec) head = (args.includes("--") ? args.slice(0, args.indexOf("--")) : args).filter((a) => a.startsWith("-"));
       const at = spec.indexOf("@", 1);
-      if (head.some((a) => !["-y", "--yes", "--"].includes(a)) || (at > 0 && SPEC_SUFFIX_BAD.test(spec.slice(at + 1)))) return [];
+      if (head.some((a) => !["-y", "--yes", "--"].includes(a)) || (at > 0 && !NPM_SUFFIX.test(spec.slice(at + 1)))) return [];
       return [pkgKey("npm", spec)];
     }
     let spec, head, allowed;
     if (exe === "pipx") {
       if (plain.length < 2 || plain[0] !== "run") return [];
       spec = plain[1]; head = args.slice(0, args.indexOf(plain[1])).filter((a) => a.startsWith("-")); allowed = [];
-    } else {
-      if (args.includes("--from")) {
-        const i = args.indexOf("--from");
-        let tool = null;
-        for (let j = i + 2; j < args.length; j++) if (!args[j].startsWith("-")) { tool = j; break; }
-        if (i + 1 >= args.length || tool === null) return [];
-        spec = args[i + 1]; head = args.slice(0, tool).filter((a) => a.startsWith("-"));
-      } else if (plain.length) {
-        spec = plain[0]; head = args.slice(0, args.indexOf(plain[0])).filter((a) => a.startsWith("-"));
-      } else return [];
-      allowed = ["--from", "-q", "--quiet"];
+    } else { // uvx [-q] [--from pkg] tool [args]: left to right; everything after the tool belongs to the tool
+      let tool = null, j = 0;
+      spec = null; head = []; allowed = [];
+      while (j < args.length && tool === null) {
+        const a = args[j];
+        if (a === "--from" && spec === null && j + 1 < args.length) { spec = args[j + 1]; j += 2; }
+        else if (a === "-q" || a === "--quiet") j += 1;
+        else if (a.startsWith("-")) return [];
+        else tool = a;
+      }
+      if (tool === null) return [];
+      spec = spec === null ? tool : spec;
     }
     const m = /^[A-Za-z0-9._-]+(\[[^\]]*\])?/.exec(spec);
-    if (head.some((a) => !allowed.includes(a)) || !m || SPEC_SUFFIX_BAD.test(spec.slice(m[0].length))) return [];
+    if (head.some((a) => !allowed.includes(a)) || !m || !PYPI_SUFFIX.test(spec.slice(m[0].length))) return [];
     return [pkgKey("pypi", spec)];
   }
 

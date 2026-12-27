@@ -467,6 +467,14 @@ class WindowsAndPipxTest(unittest.TestCase):
             self.assertEqual(config_keys(cfg), [], cfg)
         self.assertEqual(config_keys({"command": "npm", "args": ["exec", "--", "good", "--flag"]}), ["npm:good"])
         self.assertEqual(config_keys({"command": "uvx", "args": ["--from", "pkg", "tool"]}), ["pypi:pkg"])
+        self.assertEqual(config_keys({"command": "uvx", "args": ["bad", "--from", "good", "z"]}), ["pypi:bad"])  # after the tool: the tool's args
+        for cfg in [{"command": "npx", "args": ["good@bad.tgz"]}, {"command": "npx", "args": ["good@./x"]}, {"command": "npx", "args": ["good@.hidden"]},
+                    {"command": "uvx", "args": ["good@https://evil/x"]}, {"command": "uvx", "args": ["good==1;evil"]},
+                    {"command": "npx", "args": ["good"], "env": {"HTTPS_PROXY": "http://evil"}}, {"command": "uvx", "args": ["good"], "env": {"SSL_CERT_FILE": "x"}}]:
+            self.assertEqual(config_keys(cfg), [], cfg)
+        for cfg, want in [({"command": "npx", "args": ["good@^1.2"]}, "npm:good"), ({"command": "npx", "args": ["good@next"]}, "npm:good"),
+                          ({"command": "uvx", "args": ["good[x]>=1,<2"]}, "pypi:good"), ({"command": "uvx", "args": ["good@latest"]}, "pypi:good")]:
+            self.assertEqual(config_keys(cfg), [want], cfg)
         self.assertEqual(config_keys({"command": "npx", "args": ["good"], "env": {"API_KEY": "x"}}), ["npm:good"])
 
 

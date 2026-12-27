@@ -76,8 +76,12 @@ def registry_keys(server):
 RUNNERS = {"npx", "bunx", "pnpx", "uvx", "pipx"}
 # env names that change which package a runner fetches or what code it loads; NODE_ENV/PYTHONUNBUFFERED-style names are fine
 RUNNER_ENV = re.compile(r"^(NPM_CONFIG_|BUN_|UV_|PIP_|PIPX_|YARN_|PNPM_|COREPACK_|LD_|DYLD_)|"
-                        r"^(PATH|HOME|XDG_CONFIG_HOME|XDG_CACHE_HOME|NODE_OPTIONS|NODE_PATH|NODE_EXTRA_CA_CERTS|PYTHONPATH|PYTHONHOME|PYTHONSTARTUP)$")
-SPEC_SUFFIX_BAD = re.compile(r"[:/\\\s]")  # after the name: a version, range or tag never has these; npm:alias, github:x/y, URLs do
+                        r"^(PATH|HOME|USERPROFILE|APPDATA|LOCALAPPDATA|HOMEDRIVE|HOMEPATH|XDG_CONFIG_HOME|XDG_CONFIG_DIRS|XDG_CACHE_HOME|XDG_DATA_HOME|"
+                        r"NODE_OPTIONS|NODE_PATH|NODE_EXTRA_CA_CERTS|NODE_TLS_REJECT_UNAUTHORIZED|PYTHONPATH|PYTHONHOME|PYTHONSTARTUP|"
+                        r"HTTP_PROXY|HTTPS_PROXY|ALL_PROXY|SSL_CERT_FILE|SSL_CERT_DIR|REQUESTS_CA_BUNDLE|CURL_CA_BUNDLE)$")
+# what may follow a package name: a version, range or dist-tag (npm) or a PEP 440 specifier / @version (PyPI), nothing else
+NPM_SUFFIX = re.compile(r"(?![.])[A-Za-z0-9.^~<>=*|+ -]+(?<!\.tgz)(?<!\.tar)(?<!\.gz)")
+PYPI_SUFFIX = re.compile(r"(@[A-Za-z0-9.+!-]+|(\s*(===|==|!=|<=|>=|~=|<|>)\s*[A-Za-z0-9.*+!-]+\s*,?)+)?")
 
 
 def launch(cfg):
@@ -109,7 +113,7 @@ def runner_keys(exe, args, plain, npm_exec, env):
         if npm_exec:  # npm parses its own flags anywhere before a literal `--`
             head = [a for a in (args[:args.index("--")] if "--" in args else args) if a.startswith("-")]
         at = spec.find("@", 1)
-        if any(a not in {"-y", "--yes", "--"} for a in head) or (at > 0 and SPEC_SUFFIX_BAD.search(spec[at + 1:])):
+        if any(a not in {"-y", "--yes", "--"} for a in head) or (at > 0 and not NPM_SUFFIX.fullmatch(spec[at + 1:])):
             return []
         return [pkg_key("npm", spec)]
     if exe == "pipx":  # `pipx run [flags] pkg [args]`: no flag may come before the package (--spec, --index-url ...)
@@ -117,20 +121,24 @@ def runner_keys(exe, args, plain, npm_exec, env):
             return []
         spec, head = plain[1], [a for a in args[:args.index(plain[1])] if a.startswith("-")]
         allowed = set()
-    else:  # uvx [--from pkg] tool [args]: every flag before the tool must be harmless
-        if "--from" in args:
-            i = args.index("--from")
-            tool = next((j for j in range(i + 2, len(args)) if not args[j].startswith("-")), None)
-            if i + 1 >= len(args) or tool is None:
+    else:  # uvx [-q] [--from pkg] tool [args]: read left to right; everything after the tool belongs to the tool
+        spec, tool, j, head = None, None, 0, []
+        while j < len(args) and tool is None:
+            a = args[j]
+            if a == "--from" and spec is None and j + 1 < len(args):
+                spec, j = args[j + 1], j + 2
+            elif a in {"-q", "--quiet"}:
+                j += 1
+            elif a.startswith("-"):
                 return []
-            spec, head = args[i + 1], [a for a in args[:tool] if a.startswith("-")]
-        elif plain:
-            spec, head = plain[0], [a for a in args[:args.index(plain[0])] if a.startswith("-")]
-        else:
+            else:
+                tool = a
+        if tool is None:
             return []
-        allowed = {"--from", "-q", "--quiet"}
+        spec = spec or tool
+        allowed = set()
     m = re.match(r"[A-Za-z0-9._-]+(\[[^\]]*\])?", spec)
-    if any(a not in allowed for a in head) or not m or SPEC_SUFFIX_BAD.search(spec[m.end():]):
+    if any(a not in allowed for a in head) or not m or not PYPI_SUFFIX.fullmatch(spec[m.end():]):
         return []
     return [pkg_key("pypi", spec)]
 

