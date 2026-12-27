@@ -626,7 +626,7 @@
     return null;
   }
   // Throws (like shlex.split) on an unclosed quote in a string "args".
-  // Port of watch.py RUNNER_ENV / SPEC_SUFFIX_BAD / runner_keys: only simple runner shapes get a key (fail closed)
+  // Port of watch.py RUNNER_ENV / NPM_SUFFIX / PYPI_SUFFIX / runner_keys: only simple runner shapes get a key (fail closed)
   const RUNNER_ENV = new RegExp("^(NPM_CONFIG_|BUN_|UV_|PIP_|PIPX_|YARN_|PNPM_|COREPACK_|LD_|DYLD_)|" +
     "^(PATH|HOME|USERPROFILE|APPDATA|LOCALAPPDATA|HOMEDRIVE|HOMEPATH|XDG_CONFIG_HOME|XDG_CONFIG_DIRS|XDG_CACHE_HOME|XDG_DATA_HOME|" +
     "NODE_OPTIONS|NODE_PATH|NODE_EXTRA_CA_CERTS|NODE_TLS_REJECT_UNAUTHORIZED|PYTHONPATH|PYTHONHOME|PYTHONSTARTUP|" +
