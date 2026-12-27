@@ -3,6 +3,9 @@
 One short paragraph per release, headed `## <version> (<YYYY-MM-DD>): <title>`; the title names the GitHub release. The release workflow posts it to Bluesky and
 Mastodon, and the weekly dev.to article lists the releases of that week.
 
+## 0.3.10 (2026-12-27): stricter install check, pnpm dlx and npm exec
+The Claude Code install check now vouches for a server only when its launch command names exactly one package: an extra flag before the package (`--package=`, `--registry`, `--index-url`), an alias, file or URL in place of a version, or an env setting that redirects downloads (`npm_config_*`, `UV_*`, `PIP_*`, proxies, CA bundles) now makes it ask instead. It reads `claude mcp add` the way the CLI does, and reports at session start any configured server it can't pin to one package. The scanner and index lookup also recognise `pnpm dlx`, `yarn dlx` and `npm exec`, and the version mcpwatch reports to servers is now the real package version.
+
 ## 0.3.9 (2026-12-21): approval age in check output
 When `mcpwatch check` finds drift on a server, it now also prints how old that server's approval is, for example `approved 2026-10-22 (60 days ago)`, so you can tell a long-stable server that just changed from one that changes often.
 
