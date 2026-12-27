@@ -468,12 +468,21 @@ class WindowsAndPipxTest(unittest.TestCase):
         self.assertEqual(config_keys({"command": "npm", "args": ["exec", "--", "good", "--flag"]}), ["npm:good"])
         self.assertEqual(config_keys({"command": "uvx", "args": ["--from", "pkg", "tool"]}), ["pypi:pkg"])
         self.assertEqual(config_keys({"command": "uvx", "args": ["bad", "--from", "good", "z"]}), ["pypi:bad"])  # after the tool: the tool's args
+        for sfx in ["1.TGZ", "1.Tar", "x.tar.gz", "1.0.0-x.tgz", "next.tgz", "a.b"]:
+            self.assertEqual(config_keys({"command": "npx", "args": [f"good@{sfx}"]}), [], sfx)
+        import time  # no catastrophic backtracking: long hostile specs are refused fast
+        t0 = time.monotonic()
+        for spec in ["good" + " ==1" * 5000 + " !", "good" + "==1 " * 5000 + "!", "good@" + "1 " * 5000 + "!"]:
+            config_keys({"command": "uvx" if "@" not in spec else "npx", "args": [spec]})
+        self.assertLess(time.monotonic() - t0, 1.0)
         for cfg in [{"command": "npx", "args": ["good@bad.tgz"]}, {"command": "npx", "args": ["good@./x"]}, {"command": "npx", "args": ["good@.hidden"]},
                     {"command": "uvx", "args": ["good@https://evil/x"]}, {"command": "uvx", "args": ["good==1;evil"]},
                     {"command": "npx", "args": ["good"], "env": {"HTTPS_PROXY": "http://evil"}}, {"command": "uvx", "args": ["good"], "env": {"SSL_CERT_FILE": "x"}}]:
             self.assertEqual(config_keys(cfg), [], cfg)
         for cfg, want in [({"command": "npx", "args": ["good@^1.2"]}, "npm:good"), ({"command": "npx", "args": ["good@next"]}, "npm:good"),
-                          ({"command": "uvx", "args": ["good[x]>=1,<2"]}, "pypi:good"), ({"command": "uvx", "args": ["good@latest"]}, "pypi:good")]:
+                          ({"command": "uvx", "args": ["good[x]>=1,<2"]}, "pypi:good"), ({"command": "uvx", "args": ["good@latest"]}, "pypi:good"),
+                          ({"command": "npx", "args": ["good@1.0.0-beta.2"]}, "npm:good"),
+                          ({"command": "npx", "args": ["good@>=1.2 <2 || 3.x"]}, "npm:good"), ({"command": "npx", "args": ["good@1.2.3 - 2.0"]}, "npm:good")]:
             self.assertEqual(config_keys(cfg), [want], cfg)
         self.assertEqual(config_keys({"command": "npx", "args": ["good"], "env": {"API_KEY": "x"}}), ["npm:good"])
 

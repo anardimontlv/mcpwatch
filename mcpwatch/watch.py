@@ -79,9 +79,18 @@ RUNNER_ENV = re.compile(r"^(NPM_CONFIG_|BUN_|UV_|PIP_|PIPX_|YARN_|PNPM_|COREPACK
                         r"^(PATH|HOME|USERPROFILE|APPDATA|LOCALAPPDATA|HOMEDRIVE|HOMEPATH|XDG_CONFIG_HOME|XDG_CONFIG_DIRS|XDG_CACHE_HOME|XDG_DATA_HOME|"
                         r"NODE_OPTIONS|NODE_PATH|NODE_EXTRA_CA_CERTS|NODE_TLS_REJECT_UNAUTHORIZED|PYTHONPATH|PYTHONHOME|PYTHONSTARTUP|"
                         r"HTTP_PROXY|HTTPS_PROXY|ALL_PROXY|SSL_CERT_FILE|SSL_CERT_DIR|REQUESTS_CA_BUNDLE|CURL_CA_BUNDLE)$")
-# what may follow a package name: a version, range or dist-tag (npm) or a PEP 440 specifier / @version (PyPI), nothing else
-NPM_SUFFIX = re.compile(r"(?![.])[A-Za-z0-9.^~<>=*|+ -]+(?<!\.tgz)(?<!\.tar)(?<!\.gz)")
-PYPI_SUFFIX = re.compile(r"(@[A-Za-z0-9.+!-]+|(\s*(===|==|!=|<=|>=|~=|<|>)\s*[A-Za-z0-9.*+!-]+\s*,?)+)?")
+# what may follow a package name: a dist-tag, a semver version or range (npm), or a PEP 440 specifier list / @version
+# (PyPI). Unambiguous patterns (each separator is required), a length cap, and tarball names refused case-insensitively.
+_NPM_VER = r"(?:\^|~|[<>]=?|=)?v?(?:\d+|[xX*])(?:\.(?:\d+|[xX*])){0,2}(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?"
+NPM_SUFFIX = re.compile(rf"[A-Za-z][A-Za-z0-9-]*|\*|{_NPM_VER}(?:(?: +| *\|\| *| - ){_NPM_VER})*")
+_PEP440 = r"(?:===|==|!=|<=|>=|~=|<|>) *[A-Za-z0-9.*+!-]+"
+PYPI_SUFFIX = re.compile(rf"(?:@[A-Za-z0-9.+!-]+| *{_PEP440}(?: *, *{_PEP440})*)?")
+TARBALL = re.compile(r"\.(tgz|tar\.gz|tar)$", re.I)
+SPEC_MAX = 100
+
+
+def suffix_ok(suffix, pattern):
+    return len(suffix) <= SPEC_MAX and not TARBALL.search(suffix) and bool(pattern.fullmatch(suffix))
 
 
 def launch(cfg):
@@ -113,7 +122,7 @@ def runner_keys(exe, args, plain, npm_exec, env):
         if npm_exec:  # npm parses its own flags anywhere before a literal `--`
             head = [a for a in (args[:args.index("--")] if "--" in args else args) if a.startswith("-")]
         at = spec.find("@", 1)
-        if any(a not in {"-y", "--yes", "--"} for a in head) or (at > 0 and not NPM_SUFFIX.fullmatch(spec[at + 1:])):
+        if any(a not in {"-y", "--yes", "--"} for a in head) or (at > 0 and not suffix_ok(spec[at + 1:], NPM_SUFFIX)):
             return []
         return [pkg_key("npm", spec)]
     if exe == "pipx":  # `pipx run [flags] pkg [args]`: no flag may come before the package (--spec, --index-url ...)
@@ -138,7 +147,7 @@ def runner_keys(exe, args, plain, npm_exec, env):
         spec = spec or tool
         allowed = set()
     m = re.match(r"[A-Za-z0-9._-]+(\[[^\]]*\])?", spec)
-    if any(a not in allowed for a in head) or not m or not PYPI_SUFFIX.fullmatch(spec[m.end():]):
+    if any(a not in allowed for a in head) or not m or not suffix_ok(spec[m.end():], PYPI_SUFFIX):
         return []
     return [pkg_key("pypi", spec)]
 

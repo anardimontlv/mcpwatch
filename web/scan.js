@@ -631,8 +631,12 @@
     "^(PATH|HOME|USERPROFILE|APPDATA|LOCALAPPDATA|HOMEDRIVE|HOMEPATH|XDG_CONFIG_HOME|XDG_CONFIG_DIRS|XDG_CACHE_HOME|XDG_DATA_HOME|" +
     "NODE_OPTIONS|NODE_PATH|NODE_EXTRA_CA_CERTS|NODE_TLS_REJECT_UNAUTHORIZED|PYTHONPATH|PYTHONHOME|PYTHONSTARTUP|" +
     "HTTP_PROXY|HTTPS_PROXY|ALL_PROXY|SSL_CERT_FILE|SSL_CERT_DIR|REQUESTS_CA_BUNDLE|CURL_CA_BUNDLE)$");
-  const NPM_SUFFIX = /^(?![.])[A-Za-z0-9.^~<>=*|+ -]+(?<!\.tgz)(?<!\.tar)(?<!\.gz)$/;
-  const PYPI_SUFFIX = /^(@[A-Za-z0-9.+!-]+|(\s*(===|==|!=|<=|>=|~=|<|>)\s*[A-Za-z0-9.*+!-]+\s*,?)+)?$/;
+  const NPM_VER = String.raw`(?:\^|~|[<>]=?|=)?v?(?:\d+|[xX*])(?:\.(?:\d+|[xX*])){0,2}(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?`;
+  const NPM_SUFFIX = new RegExp(String.raw`^(?:[A-Za-z][A-Za-z0-9-]*|\*|${NPM_VER}(?:(?: +| *\|\| *| - )${NPM_VER})*)$`);
+  const PEP440 = String.raw`(?:===|==|!=|<=|>=|~=|<|>) *[A-Za-z0-9.*+!-]+`;
+  const PYPI_SUFFIX = new RegExp(String.raw`^(?:@[A-Za-z0-9.+!-]+| *${PEP440}(?: *, *${PEP440})*)?$`);
+  const TARBALL = /\.(tgz|tar\.gz|tar)$/i;
+  const suffixOk = (s, re) => s.length <= 100 && !TARBALL.test(s) && re.test(s);
   function runnerKeys(exe, args, plain, npmExec, env) {
     if (isDict(env) && [...env.keys()].some((k) => RUNNER_ENV.test(String(k).toUpperCase()))) return [];
     if (["npx", "bunx", "pnpx"].includes(exe)) {
@@ -641,7 +645,7 @@
       let head = args.slice(0, args.indexOf(spec));
       if (npmExec) head = (args.includes("--") ? args.slice(0, args.indexOf("--")) : args).filter((a) => a.startsWith("-"));
       const at = spec.indexOf("@", 1);
-      if (head.some((a) => !["-y", "--yes", "--"].includes(a)) || (at > 0 && !NPM_SUFFIX.test(spec.slice(at + 1)))) return [];
+      if (head.some((a) => !["-y", "--yes", "--"].includes(a)) || (at > 0 && !suffixOk(spec.slice(at + 1), NPM_SUFFIX))) return [];
       return [pkgKey("npm", spec)];
     }
     let spec, head, allowed;
@@ -662,7 +666,7 @@
       spec = spec === null ? tool : spec;
     }
     const m = /^[A-Za-z0-9._-]+(\[[^\]]*\])?/.exec(spec);
-    if (head.some((a) => !allowed.includes(a)) || !m || !PYPI_SUFFIX.test(spec.slice(m[0].length))) return [];
+    if (head.some((a) => !allowed.includes(a)) || !m || !suffixOk(spec.slice(m[0].length), PYPI_SUFFIX)) return [];
     return [pkgKey("pypi", spec)];
   }
 
