@@ -638,7 +638,11 @@
     if (exe === "cmd" && args.length >= 2 && args[0].toLowerCase() === "/c") { exe = base(args[1]); args = args.slice(2); }
     if ((["pnpm", "yarn"].includes(exe) && args[0] === "dlx") || (exe === "npm" && ["exec", "x"].includes(args[0]))) { exe = "npx"; args = args.slice(1); }
     const plain = args.filter((a) => !a.startsWith("-"));
-    if (["npx", "bunx", "pnpx"].includes(exe) && plain.length) return [pkgKey("npm", plain[0])];
+    if (["npx", "bunx", "pnpx"].includes(exe) && plain.length) {
+      // a flag before the package (--package=x, -p x, --call, --registry) can make it run something other than plain[0]
+      if (args.slice(0, args.indexOf(plain[0])).some((a) => !["-y", "--yes", "--"].includes(a))) return [];
+      return [pkgKey("npm", plain[0])];
+    }
     if (["uvx", "pipx"].includes(exe) && plain.length) {
       return [pkgKey("pypi", exe === "pipx" && plain[0] === "run" && plain.length > 1 ? plain[plain.length - 1] : plain[0])];
     }

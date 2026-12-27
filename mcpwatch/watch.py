@@ -90,6 +90,9 @@ def config_keys(cfg):
         exe, args = "npx", args[1:]  # same unwrap as scan.scan_server
     plain = [a for a in args if not a.startswith("-")]
     if exe in {"npx", "bunx", "pnpx"} and plain:
+        # a flag before the package (--package=x, -p x, --call, --registry) can make it run something other than plain[0]
+        if any(a not in {"-y", "--yes", "--"} for a in args[:args.index(plain[0])]):
+            return []
         return [pkg_key("npm", plain[0])]
     if exe in {"uvx", "pipx"} and plain:
         return [pkg_key("pypi", plain[-1] if exe == "pipx" and plain[0] == "run" and len(plain) > 1 else plain[0])]

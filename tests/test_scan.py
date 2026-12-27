@@ -453,6 +453,11 @@ class WindowsAndPipxTest(unittest.TestCase):
             self.assertEqual(config_keys({"command": cmd, "args": args}), ["npm:@playwright/mcp"], cmd)
         self.assertEqual(rules(scan_server("p", {"command": "pnpm", "args": ["dlx", "@playwright/mcp@0.0.41"]})), set())
         self.assertEqual(config_keys({"command": "pnpm", "args": ["install"]}), [])
+        # a flag before the package can swap what runs: no key, so the hook asks instead of vouching for the bin name
+        for cmd, args in [("npm", ["exec", "--package=bad", "good"]), ("pnpm", ["dlx", "--package=bad", "good"]),
+                          ("npx", ["-p", "bad", "good"]), ("npx", ["--call", "x", "good"])]:
+            self.assertEqual(config_keys({"command": cmd, "args": args}), [], args)
+        self.assertEqual(config_keys({"command": "npx", "args": ["--yes", "--", "good@1"]}), ["npm:good"])
 
 
 class ProbeIdentityOnPages(unittest.TestCase):

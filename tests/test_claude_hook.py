@@ -57,6 +57,11 @@ class Hooks(unittest.TestCase):
         self.assertEqual(H.mcp_add_config("""claude mcp add-json w '{"command":"npx","args":["good-server"],"x":"a|b"}'"""),
                          {"command": "npx", "args": ["good-server"], "x": "a|b"})
         self.assertEqual(decision("claude mcp add x -- npx 'bad-server"), "ask")  # unclosed quote: can't parse, so ask
+        # a flag that swaps the package must not borrow good-server's grade
+        self.assertIsNone(decision("claude mcp add x -- npx -y good-server"))
+        for c in ("npx --package=bad-server good-server", "npx -p bad-server good-server", "npm exec --package=bad-server good-server",
+                  "pnpm dlx --package=bad-server good-server"):
+            self.assertEqual(decision(f"claude mcp add x -- {c}"), "ask", c)
         self.assertEqual(decision('eval "claude mcp add x -- npx -y bad-server"'), "ask")  # hidden in one string
         self.assertEqual(decision("claude mcp add x -- sh -c 'npx -y bad-server'"), "ask")  # wrapper launcher
         self.assertEqual(decision("claude mcp add x -- env FOO=1 npx good-server"), "ask")
