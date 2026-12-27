@@ -626,6 +626,41 @@
     return null;
   }
   // Throws (like shlex.split) on an unclosed quote in a string "args".
+  // Port of watch.py RUNNER_ENV / SPEC_SUFFIX_BAD / runner_keys: only simple runner shapes get a key (fail closed)
+  const RUNNER_ENV = /^(NPM_CONFIG_|BUN_|UV_|PIP_|PIPX_|YARN_|PNPM_|COREPACK_|LD_|DYLD_)|^(PATH|HOME|XDG_CONFIG_HOME|XDG_CACHE_HOME|NODE_OPTIONS|NODE_PATH|NODE_EXTRA_CA_CERTS|PYTHONPATH|PYTHONHOME|PYTHONSTARTUP)$/;
+  const SPEC_SUFFIX_BAD = /[:/\\\s]/;
+  function runnerKeys(exe, args, plain, npmExec, env) {
+    if (isDict(env) && [...env.keys()].some((k) => RUNNER_ENV.test(String(k).toUpperCase()))) return [];
+    if (["npx", "bunx", "pnpx"].includes(exe)) {
+      if (!plain.length) return [];
+      const spec = plain[0];
+      let head = args.slice(0, args.indexOf(spec));
+      if (npmExec) head = (args.includes("--") ? args.slice(0, args.indexOf("--")) : args).filter((a) => a.startsWith("-"));
+      const at = spec.indexOf("@", 1);
+      if (head.some((a) => !["-y", "--yes", "--"].includes(a)) || (at > 0 && SPEC_SUFFIX_BAD.test(spec.slice(at + 1)))) return [];
+      return [pkgKey("npm", spec)];
+    }
+    let spec, head, allowed;
+    if (exe === "pipx") {
+      if (plain.length < 2 || plain[0] !== "run") return [];
+      spec = plain[1]; head = args.slice(0, args.indexOf(plain[1])).filter((a) => a.startsWith("-")); allowed = [];
+    } else {
+      if (args.includes("--from")) {
+        const i = args.indexOf("--from");
+        let tool = null;
+        for (let j = i + 2; j < args.length; j++) if (!args[j].startsWith("-")) { tool = j; break; }
+        if (i + 1 >= args.length || tool === null) return [];
+        spec = args[i + 1]; head = args.slice(0, tool).filter((a) => a.startsWith("-"));
+      } else if (plain.length) {
+        spec = plain[0]; head = args.slice(0, args.indexOf(plain[0])).filter((a) => a.startsWith("-"));
+      } else return [];
+      allowed = ["--from", "-q", "--quiet"];
+    }
+    const m = /^[A-Za-z0-9._-]+(\[[^\]]*\])?/.exec(spec);
+    if (head.some((a) => !allowed.includes(a)) || !m || SPEC_SUFFIX_BAD.test(spec.slice(m[0].length))) return [];
+    return [pkgKey("pypi", spec)];
+  }
+
   function configKeys(cfg) {
     let url = get(cfg, "url", null);
     if (!truthy(url)) url = get(cfg, "serverUrl", null);
@@ -638,23 +673,8 @@
     if (exe === "cmd" && args.length >= 2 && args[0].toLowerCase() === "/c") { exe = base(args[1]); args = args.slice(2); }
     const npmExec = exe === "npm" && ["exec", "x"].includes(args[0]);
     if (npmExec || (["pnpm", "yarn"].includes(exe) && args[0] === "dlx")) { exe = "npx"; args = args.slice(1); }
-    const envRaw = get(cfg, "env", null);
-    const env = isDict(envRaw) ? [...envRaw.keys()].map((k) => String(k).toUpperCase()) : [];
     const plain = args.filter((a) => !a.startsWith("-"));
-    // Fail closed (no key) whenever the package that runs could differ from the name we'd look up: see watch.py config_keys
-    if (["npx", "bunx", "pnpx"].includes(exe) && plain.length) {
-      let head = args.slice(0, args.indexOf(plain[0]));
-      if (npmExec) head = (args.includes("--") ? args.slice(0, args.indexOf("--")) : args).filter((a) => a.startsWith("-"));
-      if (head.some((a) => !["-y", "--yes", "--"].includes(a)) || env.some((k) => k.startsWith("NPM_CONFIG_"))) return [];
-      return [pkgKey("npm", plain[0])];
-    }
-    if (["uvx", "pipx"].includes(exe) && plain.length) {
-      const pkg = exe === "pipx" && plain[0] === "run" && plain.length > 1 ? plain[plain.length - 1] : plain[0];
-      const head = args.slice(0, args.indexOf(pkg)).filter((a) => a.startsWith("-"));
-      const idx = ["UV_INDEX", "UV_DEFAULT_INDEX", "UV_EXTRA_INDEX", "UV_FIND_LINKS", "PIP_INDEX", "PIP_EXTRA_INDEX", "PIP_FIND_LINKS"];
-      if (head.some((a) => !["--from", "-q", "--quiet"].includes(a)) || env.some((k) => idx.some((p) => k.startsWith(p)))) return [];
-      return [pkgKey("pypi", pkg)];
-    }
+    if (["npx", "bunx", "pnpx", "uvx", "pipx"].includes(exe)) return runnerKeys(exe, args, plain, npmExec, get(cfg, "env", null));
     if (["docker", "podman"].includes(exe)) return plain.slice(1).filter((a) => a.includes("/") || a.includes(":")).map((a) => pkgKey("oci", a)).slice(-1);
     return [];
   }

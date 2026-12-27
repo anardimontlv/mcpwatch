@@ -73,12 +73,15 @@ def registry_keys(server):
     return [k for k in keys if k]
 
 
-def config_keys(cfg):
-    """Lookup keys for one server entry in a client config (.mcp.json etc.)."""
-    url = cfg.get("url") or cfg.get("serverUrl")
-    if isinstance(url, str):
-        k = url_key(url)
-        return [k] if k else []
+RUNNERS = {"npx", "bunx", "pnpx", "uvx", "pipx"}
+# env names that change which package a runner fetches or what code it loads; NODE_ENV/PYTHONUNBUFFERED-style names are fine
+RUNNER_ENV = re.compile(r"^(NPM_CONFIG_|BUN_|UV_|PIP_|PIPX_|YARN_|PNPM_|COREPACK_|LD_|DYLD_)|"
+                        r"^(PATH|HOME|XDG_CONFIG_HOME|XDG_CACHE_HOME|NODE_OPTIONS|NODE_PATH|NODE_EXTRA_CA_CERTS|PYTHONPATH|PYTHONHOME|PYTHONSTARTUP)$")
+SPEC_SUFFIX_BAD = re.compile(r"[:/\\\s]")  # after the name: a version, range or tag never has these; npm:alias, github:x/y, URLs do
+
+
+def launch(cfg):
+    """(exe, args, npm_exec) for a command config, with `cmd /c`, `pnpm dlx`, `yarn dlx` and `npm exec`/`npm x` unwrapped."""
     cmd = cfg.get("command") if isinstance(cfg.get("command"), str) else ""
     args = cfg.get("args")
     args = shlex.split(args) if isinstance(args, str) else [str(a) for a in args] if isinstance(args, list) else []
@@ -89,24 +92,59 @@ def config_keys(cfg):
     npm_exec = exe == "npm" and args[:1] in (["exec"], ["x"])
     if npm_exec or (exe in {"pnpm", "yarn"} and args[:1] == ["dlx"]):
         exe, args = "npx", args[1:]  # same unwrap as scan.scan_server
-    env = [str(k).upper() for k in cfg["env"]] if isinstance(cfg.get("env"), dict) else []
-    plain = [a for a in args if not a.startswith("-")]
-    # Fail closed (no key, so the hook asks) whenever the package that actually runs could differ from the name we'd
-    # look up: a flag before it (--package=x, -p x, --registry, --default-index), or a registry override in the env.
-    if exe in {"npx", "bunx", "pnpx"} and plain:
-        head = args[:args.index(plain[0])]
+    return exe, args, npm_exec
+
+
+def runner_keys(exe, args, plain, npm_exec, env):
+    """The one package a runner launch fetches, or [] when its shape leaves any doubt (fail closed: the hook asks).
+    Only simple shapes are trusted: a few known-harmless flags before the package, a plain version after its name,
+    and no env that redirects the registry or loads other code."""
+    if isinstance(env, dict) and any(RUNNER_ENV.search(str(k).upper()) for k in env):
+        return []
+    if exe in {"npx", "bunx", "pnpx"}:
+        if not plain:
+            return []
+        spec = plain[0]
+        head = args[:args.index(spec)]
         if npm_exec:  # npm parses its own flags anywhere before a literal `--`
             head = [a for a in (args[:args.index("--")] if "--" in args else args) if a.startswith("-")]
-        if any(a not in {"-y", "--yes", "--"} for a in head) or any(k.startswith("NPM_CONFIG_") for k in env):
+        at = spec.find("@", 1)
+        if any(a not in {"-y", "--yes", "--"} for a in head) or (at > 0 and SPEC_SUFFIX_BAD.search(spec[at + 1:])):
             return []
-        return [pkg_key("npm", plain[0])]
-    if exe in {"uvx", "pipx"} and plain:
-        pkg = plain[-1] if exe == "pipx" and plain[0] == "run" and len(plain) > 1 else plain[0]
-        head = [a for a in args[:args.index(pkg)] if a.startswith("-")]
-        if any(a not in {"--from", "-q", "--quiet"} for a in head) or \
-                any(k.startswith(("UV_INDEX", "UV_DEFAULT_INDEX", "UV_EXTRA_INDEX", "UV_FIND_LINKS", "PIP_INDEX", "PIP_EXTRA_INDEX", "PIP_FIND_LINKS")) for k in env):
+        return [pkg_key("npm", spec)]
+    if exe == "pipx":  # `pipx run [flags] pkg [args]`: no flag may come before the package (--spec, --index-url ...)
+        if len(plain) < 2 or plain[0] != "run":
             return []
-        return [pkg_key("pypi", pkg)]
+        spec, head = plain[1], [a for a in args[:args.index(plain[1])] if a.startswith("-")]
+        allowed = set()
+    else:  # uvx [--from pkg] tool [args]: every flag before the tool must be harmless
+        if "--from" in args:
+            i = args.index("--from")
+            tool = next((j for j in range(i + 2, len(args)) if not args[j].startswith("-")), None)
+            if i + 1 >= len(args) or tool is None:
+                return []
+            spec, head = args[i + 1], [a for a in args[:tool] if a.startswith("-")]
+        elif plain:
+            spec, head = plain[0], [a for a in args[:args.index(plain[0])] if a.startswith("-")]
+        else:
+            return []
+        allowed = {"--from", "-q", "--quiet"}
+    m = re.match(r"[A-Za-z0-9._-]+(\[[^\]]*\])?", spec)
+    if any(a not in allowed for a in head) or not m or SPEC_SUFFIX_BAD.search(spec[m.end():]):
+        return []
+    return [pkg_key("pypi", spec)]
+
+
+def config_keys(cfg):
+    """Lookup keys for one server entry in a client config (.mcp.json etc.)."""
+    url = cfg.get("url") or cfg.get("serverUrl")
+    if isinstance(url, str):
+        k = url_key(url)
+        return [k] if k else []
+    exe, args, npm_exec = launch(cfg)
+    plain = [a for a in args if not a.startswith("-")]
+    if exe in RUNNERS:
+        return runner_keys(exe, args, plain, npm_exec, cfg.get("env"))
     if exe in {"docker", "podman"}:
         return [pkg_key("oci", a) for a in plain[1:] if "/" in a or ":" in a][-1:]  # shortcut: last image-looking arg; ok for `docker run [flags] image`
     return []

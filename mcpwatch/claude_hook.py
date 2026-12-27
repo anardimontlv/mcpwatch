@@ -19,9 +19,12 @@ MAX_SERVERS = 25  # session check budget: a hook has a timeout
 
 
 def _assess(cfg, cache):
-    """(status, text): status is ok | risky | unknown | ambiguous | local."""
+    """(status, text): status is ok | risky | unknown | ambiguous | unverifiable | local."""
     keys = watch.config_keys(cfg)
     if not keys:
+        if watch.launch(cfg)[0] in watch.RUNNERS:  # a package runner we couldn't pin to one package: never silent
+            return "unverifiable", ("is launched through a package runner with flags, a version spec or env settings that "
+                                    "could make it run a different package than its name says")
         return "local", "runs a local command, so it has no public assessment"
     try:
         sl, rec = watch.resolve(keys, cache)
@@ -65,7 +68,7 @@ def session(event):
             status, text = _assess(cfg, cache)
         except Exception:
             return f"mcpwatch: couldn't reach the index at {watch.BASE} to check {len(servers)} MCP server(s)."
-        if status == "risky":
+        if status in ("risky", "unverifiable"):
             notes.append(f"- `{name}` {text}")
         if local:
             notes.append(f"- `{name}` config: {', '.join(sorted(set(local)))} (run `mcpwatch-scan` on the config for details)")
@@ -75,7 +78,9 @@ def session(event):
             "the servers' tools:\n" + "\n".join(notes))
 
 
-OPT_WITH_VALUE = {"-s", "--scope", "-t", "--transport", "-e", "--env", "-H", "--header", "--client-id", "--callback-port"}
+OPT_WITH_VALUE = {"-s", "--scope", "-t", "--transport", "--client-id", "--callback-port"}
+OPT_MULTI = {"-e", "--env", "-H", "--header"}  # variadic: values run until the next token starting with "-"
+OPT_FLAG = {"--client-secret", "-h", "--help"}
 
 
 class Unparsed(Exception):
@@ -118,24 +123,38 @@ def segments(command):
 
 
 def _one(sub, rest):
-    """The config one `claude mcp <sub> ...` creates. Raises Unparsed if its arguments don't say."""
+    """The config one `claude mcp <sub> ...` creates. Raises Unparsed if its arguments don't say.
+    Mirrors the CLI's parsing: its options may appear anywhere before `--`; everything after `--` is the server's."""
     pos, env, j = [], {}, 0
+    def add_env(kv):  # env values matter: config_keys reads registry and loader overrides in them
+        k, _, v = kv.partition("=")
+        env[k] = v
     while j < len(rest):
         t = rest[j]
-        inline = t.startswith(("--env=", "-e="))
-        if t in OPT_WITH_VALUE or inline:
-            if inline or t in {"-e", "--env"}:  # keep env values: config_keys reads registry overrides in them
-                kv = t.split("=", 1)[1] if inline else (rest[j + 1] if j + 1 < len(rest) else "")
-                k, _, v = kv.partition("=")
-                env[k] = v
-            j += 1 if inline else 2
-            continue
-        if t.startswith("-") and t != "--" and not pos:
-            j += 1  # a flag before the name
-            continue
-        if t != "--" or len(pos) > 1:
+        if t == "--":
+            pos += rest[j + 1:]
+            break
+        if not t.startswith("-") or t == "-":
             pos.append(t)
-        j += 1
+            j += 1
+            continue
+        name, eq, val = t.partition("=") if t.startswith("--") else (t[:2], "", t[2:])
+        if t in OPT_FLAG:
+            j += 1
+        elif name in OPT_WITH_VALUE:
+            j += 1 if (eq or val) else 2
+        elif name in OPT_MULTI:
+            vals = [val] if (eq or val) else []
+            j += 1
+            if not vals:
+                while j < len(rest) and not rest[j].startswith("-"):
+                    vals.append(rest[j])
+                    j += 1
+            if name in {"-e", "--env"}:
+                for kv in vals:
+                    add_env(kv)
+        else:
+            raise Unparsed()  # an option we don't know could change what gets installed: ask
     if sub == "add-json":
         try:
             cfg = json.loads(pos[1]) if len(pos) > 1 else None
