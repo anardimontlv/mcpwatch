@@ -16,6 +16,7 @@ repo, and exits 1 on team policy violations. Exit codes: 0 no drift, 1 drift, 2 
 """
 import argparse, hashlib, json, os, re, shlex, sys, urllib.error, urllib.request
 from urllib.parse import urlsplit
+from mcpwatch import __version__
 
 BASE = os.environ.get("MCPWATCH_URL", "https://www.mcpwatch.io").rstrip("/")
 DRIFT_SEV = {"tool_changed": "high", "auth_dropped": "high", "tool_added": "medium", "tool_removed": "medium",
@@ -144,7 +145,7 @@ def fresh(vd, max_days):
     return today - datetime.timedelta(days=max_days) <= d <= today
 
 def fetch(path):
-    req = urllib.request.Request(f"{BASE}/{path}", headers={"User-Agent": "mcpwatch-cli/0.1"})
+    req = urllib.request.Request(f"{BASE}/{path}", headers={"User-Agent": f"mcpwatch-cli/{__version__}"})
     with urllib.request.urlopen(req, timeout=30) as r:
         return json.loads(r.read(20_000_000))
 
@@ -304,7 +305,7 @@ def send_report(repo, payload, key, device=None):
         raise ValueError("refusing to send the report key to a non-https MCPWATCH_URL")
     target = {"device": device} if device else {"repo": repo}
     req = urllib.request.Request(f"{BASE}/api/report", method="POST", data=json.dumps({"key": key, **target, "servers": payload}).encode(),
-                                 headers={"Content-Type": "application/json", "User-Agent": "mcpwatch-cli/0.1"})
+                                 headers={"Content-Type": "application/json", "User-Agent": f"mcpwatch-cli/{__version__}"})
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
             return json.load(r)
