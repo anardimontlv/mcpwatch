@@ -8,6 +8,8 @@ on:
 permissions: { contents: read }
 jobs:
   publish:
+    # by hand only from main: a dispatch from another branch could publish that branch's server.json
+    if: github.event_name == 'push' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions: { id-token: write, contents: read }
     env:
