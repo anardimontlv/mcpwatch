@@ -62,6 +62,11 @@ class Cert(unittest.TestCase):
         self.assertIn("worth a look: replaced 80 days before", n)
         self.assertIn("-mcp.example.com", n)
         self.assertIn("different issuer", live.cert_note(self.OLD, dict(self.OLD, issuer="Other CA"), "2027-01-15"))
+        n = live.cert_note(self.OLD, dict(self.OLD, not_after="2027-03-01"), "2026-11-01")
+        self.assertIn("replaced 80 days before", n, "same issuer and names, but weeks early: the likely takeover")
+        n = live.cert_note(self.OLD, dict(self.OLD, issuer="Evil\n  [HIGH] fake\x1b[2J"), "2027-01-15")
+        self.assertNotIn("\n", n)
+        self.assertNotIn("\x1b", n)
 
     def test_only_https_urls_are_read(self):
         self.assertIsNone(live.cert_info(cfg([SEARCH])))
@@ -85,6 +90,9 @@ class Cert(unittest.TestCase):
             with snap, mock.patch.object(live, "cert_info", lambda c: new), redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
                 watch.main(["lock", conf, "--lock", lock, "--live"])
             self.assertEqual(json.load(open(lock))["servers"]["gh"]["approved"], approved, "a cert change never restarts approval")
+            with snap, mock.patch.object(live, "cert_info", lambda c: None), redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()):
+                self.assertEqual(watch.main(["check", conf, "--lock", lock, "--live"]), 0)
+            self.assertIn("cert_unreadable", out.getvalue())
 
 
 class GuardUnit(unittest.TestCase):

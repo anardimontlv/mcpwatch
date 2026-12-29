@@ -495,18 +495,22 @@ def main(argv=None):
                 found = live_diff(rec["live"], snapshot_tools(tools))
                 if "live_instr" in rec and (lines := instructions_diff(rec["live_instr"], instr)):
                     found.append(("high", "instructions_changed", "server instructions", lines))
-                if note := cert_note(rec.get("live_cert"), cert_info(cfg), today):
-                    found.append(("low", "cert_changed", "TLS certificate", [note]))  # low: reported, never fails the check
+                if rec.get("live_cert"):  # low: reported, never fails the check
+                    cert = cert_info(cfg)
+                    if cert is None:
+                        found.append(("low", "cert_unreadable", "TLS certificate", ["the certificate recorded in the lock could not be read now"]))
+                    elif note := cert_note(rec["live_cert"], cert, today):
+                        found.append(("low", "cert_changed", "TLS certificate", [note]))
             except Exception as e:  # fail closed: an unreadable server is not a clean one
                 items.append({"server": name, "sev": "high", "kind": "live_check_failed", "detail": f"{type(e).__name__}: {str(e)[:120]}"})
                 continue
             for sev, kind, tool, lines in found:
                 items.append({"server": name, "sev": sev, "kind": kind, "detail": tool})
-                diffs[(name, tool)] = lines
+                diffs[(name, kind, tool)] = lines  # kind in the key: a tool can't be named to hide another finding's lines
     aged = set()
     for i in items:
         print(f"  [{i['sev'].upper():8}] {i['server']}: {i['kind']} {i['detail']}")
-        for l in diffs.get((i["server"], i["detail"]), [])[:60]:
+        for l in diffs.get((i["server"], i["kind"], i["detail"]), [])[:60]:
             print(f"      {l}")
         if i["server"] not in aged and (age := approval_age((locked.get(i["server"]) or {}).get("approved"))):
             aged.add(i["server"])  # once per server: how old the approval this drift breaks is

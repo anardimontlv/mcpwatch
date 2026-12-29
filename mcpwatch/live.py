@@ -162,29 +162,37 @@ def cert_info(cfg, timeout=10):
 
 
 def cert_note(old, new, today):
-    """None when the certificate kept its issuer and names (a plain renewal), else a one-line description of the
-    change and how it reads: a new cert near the old expiry from the same issuer looks like a rotation; one that came
-    weeks early or from another issuer is worth a look (a DNS or hosting takeover would look like that)."""
-    if not old or not new or (old.get("issuer"), old.get("san")) == (new.get("issuer"), new.get("san")):
+    """None when nothing worth saying changed, else a one-line description of the change and how it reads. A new cert
+    near the old expiry from the same issuer for the same names is a plain renewal (silent); the same cert arriving weeks
+    early, from another issuer, or for other names is reported: a DNS or hosting takeover would look like that, and the
+    most likely one (a free CA, same name) differs from a renewal only in timing."""
+    if not old or not new or old == new:
         return None
-    parts = []
-    if old.get("issuer") != new.get("issuer"):
-        parts.append(f"issuer {old.get('issuer')} -> {new.get('issuer')}")
-    if old.get("san") != new.get("san"):
-        a, b = set(old.get("san") or []), set(new.get("san") or [])
-        parts.append("names " + " ".join([f"+{n}" for n in sorted(b - a)] + [f"-{n}" for n in sorted(a - b)]))
     import datetime
     try:
         days = (datetime.date.fromisoformat(old["not_after"]) - datetime.date.fromisoformat(today)).days
     except (KeyError, TypeError, ValueError):
         days = None
+    early = days is not None and days > 30
+    same_id = (old.get("issuer"), old.get("san")) == (new.get("issuer"), new.get("san"))
+    if same_id and not early:
+        return None
+    parts = []
+    if old.get("issuer") != new.get("issuer"):
+        parts.append(f"issuer {old.get('issuer')} -> {new.get('issuer')}")
+    if old.get("san") != new.get("san"):
+        x, y = set(old.get("san") or []), set(new.get("san") or [])
+        parts.append("names " + " ".join([f"+{n}" for n in sorted(y - x)] + [f"-{n}" for n in sorted(x - y)]))
+    if old.get("not_after") != new.get("not_after"):
+        parts.append(f"expiry {old.get('not_after')} -> {new.get('not_after')}")
     if old.get("issuer") != new.get("issuer"):
         how = "worth a look: different issuer"
-    elif days is not None and days > 30:
+    elif early:
         how = f"worth a look: replaced {days} days before the old cert expired"
     else:
         how = "looks like a rotation: same issuer, old cert near expiry"
-    return f"{'; '.join(parts)} ({how})"
+    note = f"{'; '.join(parts) or 'certificate changed'} ({how})"
+    return visible(note).replace("\n", "\\n").replace("\t", "\\t")  # cert fields are third-party text
 
 
 def instructions_diff(approved, cur):
