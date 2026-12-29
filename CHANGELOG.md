@@ -3,6 +3,9 @@
 One short paragraph per release, headed `## <version> (<YYYY-MM-DD>): <title>`; the title names the GitHub release. The release workflow posts it to Bluesky and
 Mastodon, and the weekly dev.to article lists the releases of that week.
 
+## 0.3.11 (2026-12-29): TLS certificate in the live lock
+For remote `https` servers, `mcpwatch lock --live` now also records the TLS certificate's issuer, names and expiry, and `check --live` reports a change as `cert_changed` without failing the check. A plain renewal near the old expiry is silent; a certificate from a different issuer, for different names, or replaced weeks before the old one expired is flagged as worth a look, since a DNS or hosting takeover would look like that. A certificate change never resets the server's approval date. Suggested by OBSIDIAN Studio on dev.to.
+
 ## 0.3.10 (2026-12-27): stricter install check, pnpm dlx and npm exec
 The Claude Code install check now vouches for a server only when its launch command names exactly one package: an extra flag before the package (`--package=`, `--registry`, `--index-url`), an alias, file or URL in place of a version, or an env setting that redirects downloads (`npm_config_*`, `UV_*`, `PIP_*`, proxies, CA bundles) now makes it ask instead. It reads `claude mcp add` the way the CLI does, and reports at session start any configured server it can't pin to one package. The scanner and index lookup also recognise `pnpm dlx`, `yarn dlx` and `npm exec`, and the version mcpwatch reports to servers is now the real package version.
 
