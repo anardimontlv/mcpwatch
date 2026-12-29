@@ -49,6 +49,44 @@ class Live(unittest.TestCase):
             self.assertIn("live_check_failed", out.getvalue())
 
 
+class Cert(unittest.TestCase):
+    OLD = {"issuer": "Let's Encrypt", "san": ["mcp.example.com"], "not_after": "2027-01-20"}
+
+    def test_notes(self):
+        self.assertIsNone(live.cert_note(self.OLD, dict(self.OLD, not_after="2027-04-20"), "2027-01-01"), "plain renewal is silent")
+        self.assertIsNone(live.cert_note(None, self.OLD, "2027-01-01"), "no cert in the lock: nothing to compare")
+        n = live.cert_note(self.OLD, dict(self.OLD, san=["mcp.example.com", "www.example.com"]), "2027-01-01")
+        self.assertIn("+www.example.com", n)
+        self.assertIn("rotation", n)
+        n = live.cert_note(self.OLD, dict(self.OLD, san=["evil.example.net"]), "2026-11-01")
+        self.assertIn("worth a look: replaced 80 days before", n)
+        self.assertIn("-mcp.example.com", n)
+        self.assertIn("different issuer", live.cert_note(self.OLD, dict(self.OLD, issuer="Other CA"), "2027-01-15"))
+
+    def test_only_https_urls_are_read(self):
+        self.assertIsNone(live.cert_info(cfg([SEARCH])))
+        self.assertIsNone(live.cert_info({"url": "http://localhost:1/mcp"}))
+
+    def test_cert_change_is_reported_but_never_fails_the_check(self):
+        with tempfile.TemporaryDirectory() as d:
+            conf, lock = os.path.join(d, "mcp.json"), os.path.join(d, "mcpwatch.lock")
+            open(conf, "w").write(json.dumps({"mcpServers": {"gh": cfg([SEARCH])}}))
+            snap = mock.patch.object(watch, "snapshot", lambda s: {n: {"slug": None} for n in s})
+            with snap, mock.patch.object(live, "cert_info", lambda c: self.OLD), redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                self.assertEqual(watch.main(["lock", conf, "--lock", lock, "--live"]), 0)
+            rec = json.load(open(lock))["servers"]["gh"]
+            self.assertEqual(rec["live_cert"], self.OLD)
+            new = dict(self.OLD, issuer="Other CA")
+            with snap, mock.patch.object(live, "cert_info", lambda c: new), redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()):
+                self.assertEqual(watch.main(["check", conf, "--lock", lock, "--live"]), 0)
+            self.assertIn("cert_changed", out.getvalue())
+            self.assertIn("different issuer", out.getvalue())
+            approved = rec["approved"]
+            with snap, mock.patch.object(live, "cert_info", lambda c: new), redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                watch.main(["lock", conf, "--lock", lock, "--live"])
+            self.assertEqual(json.load(open(lock))["servers"]["gh"]["approved"], approved, "a cert change never restarts approval")
+
+
 class GuardUnit(unittest.TestCase):
     def guard(self, logs):
         from mcpwatch.live import full_hash

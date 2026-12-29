@@ -54,7 +54,7 @@ def _pages(call):
 
 def list_tools_http(cfg, timeout=30):
     url = expand(cfg["url"])
-    headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream", "User-Agent": "mcpwatch-cli/0.3",
+    headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream", "User-Agent": f"mcpwatch-cli/{__version__}",
                **{str(k): expand(v) for k, v in (cfg.get("headers") or {}).items()}}
     sid = [None]
 
@@ -139,6 +139,52 @@ def read_server(cfg, timeout=30):
 
 def list_tools(cfg, timeout=30):
     return read_server(cfg, timeout)[0]
+
+
+def cert_info(cfg, timeout=10):
+    """{"issuer", "san", "not_after"} of the TLS certificate a remote server presents (verified against the system
+    trust store), or None for stdio, plain http or any failure. Recorded beside the lock as an observation, never a block.
+    shortcut: connects directly, ignoring HTTPS_PROXY; upgrade if users behind proxies ask for it."""
+    import socket, ssl, datetime, urllib.parse
+    u = urllib.parse.urlsplit(expand(cfg.get("url") or ""))
+    if u.scheme != "https" or not u.hostname:
+        return None
+    try:
+        with socket.create_connection((u.hostname, u.port or 443), timeout=timeout) as raw, \
+                ssl.create_default_context().wrap_socket(raw, server_hostname=u.hostname) as tls:
+            c = tls.getpeercert()
+    except (OSError, ValueError):
+        return None
+    issuer = dict(x[0] for x in c.get("issuer", ()) if x)
+    return {"issuer": issuer.get("organizationName") or issuer.get("commonName") or "?",
+            "san": sorted(v for k, v in c.get("subjectAltName", ()) if k == "DNS"),
+            "not_after": datetime.datetime.fromtimestamp(ssl.cert_time_to_seconds(c["notAfter"]), datetime.timezone.utc).strftime("%Y-%m-%d")}
+
+
+def cert_note(old, new, today):
+    """None when the certificate kept its issuer and names (a plain renewal), else a one-line description of the
+    change and how it reads: a new cert near the old expiry from the same issuer looks like a rotation; one that came
+    weeks early or from another issuer is worth a look (a DNS or hosting takeover would look like that)."""
+    if not old or not new or (old.get("issuer"), old.get("san")) == (new.get("issuer"), new.get("san")):
+        return None
+    parts = []
+    if old.get("issuer") != new.get("issuer"):
+        parts.append(f"issuer {old.get('issuer')} -> {new.get('issuer')}")
+    if old.get("san") != new.get("san"):
+        a, b = set(old.get("san") or []), set(new.get("san") or [])
+        parts.append("names " + " ".join([f"+{n}" for n in sorted(b - a)] + [f"-{n}" for n in sorted(a - b)]))
+    import datetime
+    try:
+        days = (datetime.date.fromisoformat(old["not_after"]) - datetime.date.fromisoformat(today)).days
+    except (KeyError, TypeError, ValueError):
+        days = None
+    if old.get("issuer") != new.get("issuer"):
+        how = "worth a look: different issuer"
+    elif days is not None and days > 30:
+        how = f"worth a look: replaced {days} days before the old cert expired"
+    else:
+        how = "looks like a rotation: same issuer, old cert near expiry"
+    return f"{'; '.join(parts)} ({how})"
 
 
 def instructions_diff(approved, cur):

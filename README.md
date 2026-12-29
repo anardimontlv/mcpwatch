@@ -94,6 +94,12 @@ Hidden characters are shown as `\u200b`-style escapes, so invisible instructions
 The lock also pins each server's `instructions` (sent to the client in `initialize`): `check --live` diffs them, and
 `guard` serves only the approved text.
 
+For remote `https` servers the lock also records the TLS certificate's issuer, names and expiry. This is an observation,
+not a block: `check --live` reports a change as `cert_changed` (low severity, never fails the check) and says how it
+reads. A new certificate near the old expiry from the same issuer looks like a rotation. One that arrived weeks early,
+or from a different issuer, is worth a look, because a DNS or hosting takeover looks like that. A plain renewal is not
+reported.
+
 `mcpwatch guard` sits in front of a stdio server and only lets your agent see the tools you approved. Changed or new
 tools are removed from `tools/list`, and calls to them are refused before they reach the server:
 

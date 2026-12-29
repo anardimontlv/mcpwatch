@@ -449,7 +449,7 @@ def main(argv=None):
         return 1 if n else 0
     if a.cmd == "lock":
         if a.live:
-            from mcpwatch.live import read_server, snapshot_tools
+            from mcpwatch.live import read_server, snapshot_tools, cert_info
             print("mcpwatch: --live launches each stdio server in your config and calls each remote one to read its tools", file=sys.stderr)
             for name, cfg in servers.items():
                 if not isinstance(cfg, dict):
@@ -458,6 +458,8 @@ def main(argv=None):
                     tools, instr = read_server(cfg)
                     rec = now.setdefault(name, {"slug": None})
                     rec["live"], rec["live_instr"] = snapshot_tools(tools), instr  # instructions reach the client too
+                    if cert := cert_info(cfg):
+                        rec["live_cert"] = cert  # observation only: not in APPROVED_KEYS, so a renewal never restarts approval
                 except Exception as e:
                     print(f"  live: could not read tools from {name}: {type(e).__name__}: {str(e)[:120]}", file=sys.stderr)
         stamp_approved(now, a.lock)
@@ -479,7 +481,9 @@ def main(argv=None):
     items = drift_items(locked, now, a.max_stale)
     diffs = {}
     if a.live:
-        from mcpwatch.live import read_server, snapshot_tools, live_diff, instructions_diff
+        import datetime
+        from mcpwatch.live import read_server, snapshot_tools, live_diff, instructions_diff, cert_info, cert_note
+        today = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
         for name, rec in locked.items():
             if rec.get("live") is None:
                 continue
@@ -491,6 +495,8 @@ def main(argv=None):
                 found = live_diff(rec["live"], snapshot_tools(tools))
                 if "live_instr" in rec and (lines := instructions_diff(rec["live_instr"], instr)):
                     found.append(("high", "instructions_changed", "server instructions", lines))
+                if note := cert_note(rec.get("live_cert"), cert_info(cfg), today):
+                    found.append(("low", "cert_changed", "TLS certificate", [note]))  # low: reported, never fails the check
             except Exception as e:  # fail closed: an unreadable server is not a clean one
                 items.append({"server": name, "sev": "high", "kind": "live_check_failed", "detail": f"{type(e).__name__}: {str(e)[:120]}"})
                 continue
