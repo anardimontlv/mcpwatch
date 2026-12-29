@@ -1,0 +1,37 @@
+name: registry
+# Publishes server.json to the official MCP registry when a version tag is pushed (or by hand, for the version on main).
+# GitHub OIDC login: no token. The registry checks the mcp-name marker in the PyPI README, so this waits for PyPI first.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+permissions: { contents: read }
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions: { id-token: write, contents: read }
+    env:
+      MCP_PUBLISHER_VERSION: v1.8.46
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: wait for the server.json version on PyPI
+        timeout-minutes: 20
+        run: |
+          V=$(jq -r '.packages[0].version' server.json)
+          test "$V" = "$(jq -r .version server.json)" || { echo "server.json versions differ"; exit 1; }
+          if [ "$GITHUB_EVENT_NAME" = push ]; then test "v$V" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME != server.json $V"; exit 1; }; fi
+          until curl -fsS -o /dev/null "https://pypi.org/pypi/mcpwatch-io/$V/json"; do echo "waiting for mcpwatch-io $V"; sleep 30; done
+      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6  # v4.1.2
+      - name: download and verify mcp-publisher
+        run: |
+          set -euo pipefail
+          archive="mcp-publisher_linux_amd64.tar.gz"
+          base="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}"
+          curl -fsSL -o "$archive" "$base/$archive"
+          curl -fsSL -o "$archive.sigstore.json" "$base/$archive.sigstore.json"
+          cosign verify-blob --bundle "$archive.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${MCP_PUBLISHER_VERSION}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" "$archive"
+          tar xzf "$archive" mcp-publisher
+      - run: ./mcp-publisher login github-oidc
+      - run: ./mcp-publisher publish
