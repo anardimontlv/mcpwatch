@@ -3,6 +3,9 @@
 One short paragraph per release, headed `## <version> (<YYYY-MM-DD>): <title>`; the title names the GitHub release. The release workflow posts it to Bluesky and
 Mastodon, and the weekly dev.to article lists the releases of that week.
 
+## 0.3.14 (2026-12-30): certificate serial in the live lock
+`lock --live` now records the TLS certificate's serial number, and a `check --live` certificate note prints the old and new serials, so it says exactly which certificate was replaced. A matching serial alone never counts as the same certificate, since serials are unique only per issuer.
+
 ## 0.3.13 (2026-12-30): certificate notes show their inputs
 When `check --live` reports a certificate change, the line now prints the old and new issue and expiry dates and how many days of the old certificate's lifetime were left, so the verdict can be re-checked rather than trusted. Known limit: revocation status is not checked; a reissue after revocation is flagged only when it lands in the first half of the old certificate's lifetime.
 
