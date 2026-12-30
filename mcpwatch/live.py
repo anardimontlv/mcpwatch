@@ -168,7 +168,7 @@ def cert_note(old, new, today):
     early, from another issuer, or for other names is reported: a DNS or hosting takeover would look like that, and the
     most likely one (a free CA, same name) differs from a renewal only in timing."""
     core = lambda r: {k: v for k, v in r.items() if k not in ("not_before", "serial")}  # fields older locks lack
-    if not old or not new or core(old) == core(new) or (old.get("serial") and old.get("serial") == new.get("serial")):
+    if not old or not new or core(old) == core(new):
         return None
     import datetime
     d = lambda k, r=old: datetime.date.fromisoformat(r[k])

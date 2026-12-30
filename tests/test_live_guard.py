@@ -72,6 +72,8 @@ class Cert(unittest.TestCase):
         n = live.cert_note(dict(amazon, serial="0A1B"), dict(amazon, serial="0C2D", not_before="2026-09-01", not_after="2027-10-01"), "2026-09-01")
         self.assertIn("serial 0A1B -> 0C2D", n)
         self.assertIsNone(live.cert_note(amazon, dict(amazon, serial="0C2D"), "2026-09-01"), "same cert re-read by a newer version is silent")
+        self.assertIn("different issuer", live.cert_note(dict(amazon, serial="0A1B"), dict(amazon, serial="0A1B", issuer="Other CA"), "2026-09-01"),
+                      "a serial is unique only per issuer: a match never hides a change")
         le = {"issuer": "Let's Encrypt", "san": ["a.example.com"], "not_before": "2026-12-01", "not_after": "2027-03-01"}
         self.assertIsNone(live.cert_note(le, dict(le, not_before="2027-01-30", not_after="2027-04-30"), "2027-01-30"), "LE renews at a third left")
         self.assertIn("worth a look", live.cert_note(le, dict(le, not_before="2026-12-20", not_after="2027-03-20"), "2026-12-20"))
