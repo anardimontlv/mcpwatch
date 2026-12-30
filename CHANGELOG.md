@@ -3,6 +3,9 @@
 One short paragraph per release, headed `## <version> (<YYYY-MM-DD>): <title>`; the title names the GitHub release. The release workflow posts it to Bluesky and
 Mastodon, and the weekly dev.to article lists the releases of that week.
 
+## 0.3.13 (2026-12-30): certificate notes show their inputs
+When `check --live` reports a certificate change, the line now prints the old and new issue and expiry dates and how many days of the old certificate's lifetime were left, so the verdict can be re-checked rather than trusted. Known limit: revocation status is not checked; a reissue after revocation is flagged only when it lands in the first half of the old certificate's lifetime.
+
 ## 0.3.12 (2026-12-30): certificate renewals read correctly
 `check --live` no longer flags a routine certificate renewal as early when the CA renews well before expiry (Amazon renews 60 days out). A replacement now counts as early only when the old certificate was swapped in the first half of its lifetime, so Let's Encrypt and Amazon renewals stay silent; the lock now also records the certificate's start date.
 
