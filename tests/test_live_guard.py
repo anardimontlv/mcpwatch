@@ -59,18 +59,21 @@ class Cert(unittest.TestCase):
         self.assertIn("+www.example.com", n)
         self.assertIn("rotation", n)
         n = live.cert_note(self.OLD, dict(self.OLD, san=["evil.example.net"]), "2026-11-01")
-        self.assertIn("worth a look: replaced 80 days before", n)
+        self.assertIn("worth a look: replaced over 60 days before expiry", n)
         self.assertIn("-mcp.example.com", n)
         self.assertIn("different issuer", live.cert_note(self.OLD, dict(self.OLD, issuer="Other CA"), "2027-01-15"))
         amazon = {"issuer": "Amazon", "san": ["*.example.com"], "not_before": "2026-03-07", "not_after": "2027-04-06"}
         self.assertIsNone(live.cert_note(amazon, dict(amazon, not_before="2027-02-05", not_after="2028-03-06"), "2027-02-05"),
                           "Amazon renews 60 days before expiry: a renewal, not early")
         self.assertIn("worth a look", live.cert_note(amazon, dict(amazon, not_before="2026-09-01", not_after="2027-10-01"), "2026-09-01"))
+        n = live.cert_note(amazon, dict(amazon, not_before="2026-09-01", not_after="2027-10-01"), "2026-09-01")
+        self.assertIn("issued 2026-03-07 -> 2026-09-01", n)
+        self.assertIn("217 days left of 395", n)
         le = {"issuer": "Let's Encrypt", "san": ["a.example.com"], "not_before": "2026-12-01", "not_after": "2027-03-01"}
         self.assertIsNone(live.cert_note(le, dict(le, not_before="2027-01-30", not_after="2027-04-30"), "2027-01-30"), "LE renews at a third left")
         self.assertIn("worth a look", live.cert_note(le, dict(le, not_before="2026-12-20", not_after="2027-03-20"), "2026-12-20"))
         n = live.cert_note(self.OLD, dict(self.OLD, not_after="2027-03-01"), "2026-11-01")
-        self.assertIn("replaced 80 days before", n, "same issuer and names, but weeks early: the likely takeover")
+        self.assertIn("80 days left", n, "same issuer and names, but weeks early: the likely takeover")
         n = live.cert_note(self.OLD, dict(self.OLD, issuer="Evil\n  [HIGH] fake\x1b[2J"), "2027-01-15")
         self.assertNotIn("\n", n)
         self.assertNotIn("\x1b", n)

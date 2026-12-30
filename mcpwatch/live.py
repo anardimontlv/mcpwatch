@@ -176,9 +176,10 @@ def cert_note(old, new, today):
     except (KeyError, TypeError, ValueError):
         days = None
     try:  # relative to the old cert's lifetime: CAs renew at a third (Let's Encrypt) or 60 days (Amazon) before expiry
-        early = days is not None and days > (d("not_after") - d("not_before")).days / 2
+        life = (d("not_after") - d("not_before")).days
     except (KeyError, TypeError, ValueError):
-        early = days is not None and days > 60  # lock written before not_before was recorded
+        life = None  # lock written before not_before was recorded
+    early = days is not None and days > (life / 2 if life is not None else 60)
     same_id = (old.get("issuer"), old.get("san")) == (new.get("issuer"), new.get("san"))
     if same_id and not early:
         return None
@@ -188,12 +189,15 @@ def cert_note(old, new, today):
     if old.get("san") != new.get("san"):
         x, y = set(old.get("san") or []), set(new.get("san") or [])
         parts.append("names " + " ".join([f"+{n}" for n in sorted(y - x)] + [f"-{n}" for n in sorted(x - y)]))
-    if old.get("not_after") != new.get("not_after"):
-        parts.append(f"expiry {old.get('not_after')} -> {new.get('not_after')}")
+    for k, label in (("not_before", "issued"), ("not_after", "expiry")):  # the rule's inputs, so the verdict can be re-checked
+        if old.get(k) != new.get(k):
+            parts.append(f"{label} {old.get(k) or '?'} -> {new.get(k) or '?'}")
+    if days is not None:
+        parts.append(f"{days} days left of {life if life is not None else '?'}")
     if old.get("issuer") != new.get("issuer"):
         how = "worth a look: different issuer"
     elif early:
-        how = f"worth a look: replaced {days} days before the old cert expired"
+        how = "worth a look: replaced in the first half of its lifetime" if life is not None else "worth a look: replaced over 60 days before expiry"
     else:
         how = "looks like a rotation: same issuer, old cert near expiry"
     note = f"{'; '.join(parts) or 'certificate changed'} ({how})"
