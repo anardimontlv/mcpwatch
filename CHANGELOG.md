@@ -3,6 +3,9 @@
 One short paragraph per release, headed `## <version> (<YYYY-MM-DD>): <title>`; the title names the GitHub release. The release workflow posts it to Bluesky and
 Mastodon, and the weekly dev.to article lists the releases of that week.
 
+## 0.3.12 (2026-12-30): certificate renewals read correctly
+`check --live` no longer flags a routine certificate renewal as early when the CA renews well before expiry (Amazon renews 60 days out). A replacement now counts as early only when the old certificate was swapped in the first half of its lifetime, so Let's Encrypt and Amazon renewals stay silent; the lock now also records the certificate's start date.
+
 ## 0.3.11 (2026-12-29): TLS certificate in the live lock
 For remote `https` servers, `mcpwatch lock --live` now also records the TLS certificate's issuer, names and expiry, and `check --live` reports a change as `cert_changed` without failing the check. A plain renewal near the old expiry is silent; a certificate from a different issuer, for different names, or replaced weeks before the old one expired is flagged as worth a look, since a DNS or hosting takeover would look like that. A certificate change never resets the server's approval date. Suggested by OBSIDIAN Studio on dev.to.
 
