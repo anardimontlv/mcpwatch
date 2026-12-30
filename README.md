@@ -96,7 +96,7 @@ The lock also pins each server's `instructions` (sent to the client in `initiali
 
 For remote `https` servers the lock also records the TLS certificate's issuer, names and expiry. This is an observation,
 not a block: `check --live` reports a change as `cert_changed` (low severity, never fails the check) and says how it
-reads. A new certificate near the old expiry from the same issuer looks like a rotation. One that arrived weeks early,
+reads. A new certificate near the old expiry from the same issuer looks like a rotation. One that replaced the old certificate in the first half of its lifetime,
 or from a different issuer, is worth a look, because a DNS or hosting takeover looks like that. A plain renewal is not
 reported.
 

@@ -158,7 +158,8 @@ def cert_info(cfg, timeout=10):
     issuer = dict(x[0] for x in c.get("issuer", ()) if x)
     return {"issuer": issuer.get("organizationName") or issuer.get("commonName") or "?",
             "san": sorted(v for k, v in c.get("subjectAltName", ()) if k == "DNS"),
-            "not_after": datetime.datetime.fromtimestamp(ssl.cert_time_to_seconds(c["notAfter"]), datetime.timezone.utc).strftime("%Y-%m-%d")}
+            **{k: datetime.datetime.fromtimestamp(ssl.cert_time_to_seconds(c[f]), datetime.timezone.utc).strftime("%Y-%m-%d")
+               for k, f in (("not_before", "notBefore"), ("not_after", "notAfter"))}}
 
 
 def cert_note(old, new, today):
@@ -166,14 +167,18 @@ def cert_note(old, new, today):
     near the old expiry from the same issuer for the same names is a plain renewal (silent); the same cert arriving weeks
     early, from another issuer, or for other names is reported: a DNS or hosting takeover would look like that, and the
     most likely one (a free CA, same name) differs from a renewal only in timing."""
-    if not old or not new or old == new:
+    if not old or not new or {k: v for k, v in old.items() if k != "not_before"} == {k: v for k, v in new.items() if k != "not_before"}:
         return None
     import datetime
+    d = lambda k, r=old: datetime.date.fromisoformat(r[k])
     try:
-        days = (datetime.date.fromisoformat(old["not_after"]) - datetime.date.fromisoformat(today)).days
+        days = (d("not_after") - datetime.date.fromisoformat(today)).days
     except (KeyError, TypeError, ValueError):
         days = None
-    early = days is not None and days > 30
+    try:  # relative to the old cert's lifetime: CAs renew at a third (Let's Encrypt) or 60 days (Amazon) before expiry
+        early = days is not None and days > (d("not_after") - d("not_before")).days / 2
+    except (KeyError, TypeError, ValueError):
+        early = days is not None and days > 60  # lock written before not_before was recorded
     same_id = (old.get("issuer"), old.get("san")) == (new.get("issuer"), new.get("san"))
     if same_id and not early:
         return None
