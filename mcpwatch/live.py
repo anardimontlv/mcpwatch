@@ -157,7 +157,7 @@ def cert_info(cfg, timeout=10):
         return None
     issuer = dict(x[0] for x in c.get("issuer", ()) if x)
     return {"issuer": issuer.get("organizationName") or issuer.get("commonName") or "?",
-            "san": sorted(v for k, v in c.get("subjectAltName", ()) if k == "DNS"),
+            "san": sorted(v for k, v in c.get("subjectAltName", ()) if k == "DNS"), "serial": str(c.get("serialNumber", "")),
             **{k: datetime.datetime.fromtimestamp(ssl.cert_time_to_seconds(c[f]), datetime.timezone.utc).strftime("%Y-%m-%d")
                for k, f in (("not_before", "notBefore"), ("not_after", "notAfter"))}}
 
@@ -167,7 +167,8 @@ def cert_note(old, new, today):
     near the old expiry from the same issuer for the same names is a plain renewal (silent); the same cert arriving weeks
     early, from another issuer, or for other names is reported: a DNS or hosting takeover would look like that, and the
     most likely one (a free CA, same name) differs from a renewal only in timing."""
-    if not old or not new or {k: v for k, v in old.items() if k != "not_before"} == {k: v for k, v in new.items() if k != "not_before"}:
+    core = lambda r: {k: v for k, v in r.items() if k not in ("not_before", "serial")}  # fields older locks lack
+    if not old or not new or core(old) == core(new) or (old.get("serial") and old.get("serial") == new.get("serial")):
         return None
     import datetime
     d = lambda k, r=old: datetime.date.fromisoformat(r[k])
@@ -189,7 +190,7 @@ def cert_note(old, new, today):
     if old.get("san") != new.get("san"):
         x, y = set(old.get("san") or []), set(new.get("san") or [])
         parts.append("names " + " ".join([f"+{n}" for n in sorted(y - x)] + [f"-{n}" for n in sorted(x - y)]))
-    for k, label in (("not_before", "issued"), ("not_after", "expiry")):  # the rule's inputs, so the verdict can be re-checked
+    for k, label in (("serial", "serial"), ("not_before", "issued"), ("not_after", "expiry")):  # the rule's inputs, so the verdict can be re-checked
         if old.get(k) != new.get(k):
             parts.append(f"{label} {old.get(k) or '?'} -> {new.get(k) or '?'}")
     if days is not None:

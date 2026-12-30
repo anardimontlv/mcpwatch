@@ -69,6 +69,9 @@ class Cert(unittest.TestCase):
         n = live.cert_note(amazon, dict(amazon, not_before="2026-09-01", not_after="2027-10-01"), "2026-09-01")
         self.assertIn("issued 2026-03-07 -> 2026-09-01", n)
         self.assertIn("217 days left of 395", n)
+        n = live.cert_note(dict(amazon, serial="0A1B"), dict(amazon, serial="0C2D", not_before="2026-09-01", not_after="2027-10-01"), "2026-09-01")
+        self.assertIn("serial 0A1B -> 0C2D", n)
+        self.assertIsNone(live.cert_note(amazon, dict(amazon, serial="0C2D"), "2026-09-01"), "same cert re-read by a newer version is silent")
         le = {"issuer": "Let's Encrypt", "san": ["a.example.com"], "not_before": "2026-12-01", "not_after": "2027-03-01"}
         self.assertIsNone(live.cert_note(le, dict(le, not_before="2027-01-30", not_after="2027-04-30"), "2027-01-30"), "LE renews at a third left")
         self.assertIn("worth a look", live.cert_note(le, dict(le, not_before="2026-12-20", not_after="2027-03-20"), "2026-12-20"))
